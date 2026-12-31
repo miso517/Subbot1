@@ -13,11 +13,11 @@ using namespace geode::prelude;
 
 bool SubbotPanel::init(float width, float height) {
     if (!Popup::init(width, height, "GJ_square01.png")) return false;
-
     setTitle("SUBBOT1", "goldFont.fnt", 0.7f);
+
     const float centerX = width * 0.5f;
     const float side = width * 0.31f;
-    m_fontScale = std::clamp(width / 780.0f, 0.38f, 0.62f);
+    m_fontScale = std::clamp(width / 780.f, 0.34f, 0.58f);
 
     auto* menu = CCMenu::create();
     if (!menu) return false;
@@ -26,36 +26,41 @@ bool SubbotPanel::init(float width, float height) {
 
     auto* title = CCLabelBMFont::create("SUB-FPS", "bigFont.fnt");
     title->setScale(m_fontScale * 0.9f);
-    title->setPosition({centerX, height * 0.78f});
+    title->setPosition({centerX, height * 0.79f});
     m_mainLayer->addChild(title);
 
-    m_subFpsInput = geode::TextInput::create(width * 0.58f, "240");
+    m_subFpsInput = geode::TextInput::create(width * 0.62f, "240");
     if (m_subFpsInput) {
-        m_subFpsInput->setPosition({centerX, height * 0.67f});
+        m_subFpsInput->setPosition({centerX, height * 0.68f});
         m_subFpsInput->setString(std::to_string(subbot::state().requestedSubFps));
         m_subFpsInput->setCommonFilter(geode::CommonFilter::Uint);
         m_subFpsInput->setNumericMode(true);
         m_subFpsInput->setMaxCharCount(20);
-        m_subFpsInput->setFontScale(std::clamp(m_fontScale, 0.45f, 0.7f));
-        m_subFpsInput->setEnterCallback([this](std::string const& value) {
-            this->onSubFpsChanged(value);
-        });
+        m_subFpsInput->setFontScale(std::clamp(m_fontScale, 0.42f, 0.68f));
+        m_subFpsInput->setEnterCallback([this](std::string const& value) { onSubFpsChanged(value); });
         m_mainLayer->addChild(m_subFpsInput, 20);
     }
 
     m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
     m_statusLabel->setScale(m_fontScale * 0.72f);
-    m_statusLabel->setPosition({centerX, height * 0.52f});
-    m_statusLabel->setWidth(width * 0.86f);
+    m_statusLabel->setPosition({centerX, height * 0.54f});
+    m_statusLabel->setWidth(width * 0.88f);
     m_mainLayer->addChild(m_statusLabel);
 
-    const float row1 = height * 0.37f;
-    const float row2 = height * 0.20f;
+    const float row1 = height * 0.40f;
+    const float row2 = height * 0.27f;
+    const float row3 = height * 0.14f;
     addTextButton(menu, "RECORD", centerX - side, row1, menu_selector(SubbotPanel::onRecord));
     addTextButton(menu, "STOP", centerX, row1, menu_selector(SubbotPanel::onStop));
     addTextButton(menu, "PLAY", centerX + side, row1, menu_selector(SubbotPanel::onPlay));
-    addTextButton(menu, "CBF TOGGLE", centerX - side * 0.55f, row2, menu_selector(SubbotPanel::onToggleCBF));
-    addTextButton(menu, "TRAJ TOGGLE", centerX + side * 0.55f, row2, menu_selector(SubbotPanel::onToggleTrajectory));
+
+    addTextButton(menu, "- FRAME", centerX - side, row2, menu_selector(SubbotPanel::onFrameBack));
+    addTextButton(menu, "- SUB", centerX - side * 0.33f, row2, menu_selector(SubbotPanel::onSubstepBack));
+    addTextButton(menu, "+ SUB", centerX + side * 0.33f, row2, menu_selector(SubbotPanel::onSubstepForward));
+    addTextButton(menu, "+ FRAME", centerX + side, row2, menu_selector(SubbotPanel::onFrameForward));
+
+    addTextButton(menu, "CBF", centerX - side * 0.55f, row3, menu_selector(SubbotPanel::onToggleCBF));
+    addTextButton(menu, "TRAJECTORY", centerX + side * 0.55f, row3, menu_selector(SubbotPanel::onToggleTrajectory));
 
     refreshStatus();
     return true;
@@ -63,8 +68,8 @@ bool SubbotPanel::init(float width, float height) {
 
 SubbotPanel* SubbotPanel::create() {
     const auto win = CCDirector::sharedDirector()->getWinSize();
-    const float width = std::clamp(win.width * 0.92f, 280.f, 540.f);
-    const float height = std::clamp(win.height * 0.72f, 250.f, 410.f);
+    const float width = std::clamp(win.width * 0.92f, 210.f, 540.f);
+    const float height = std::clamp(win.height * 0.72f, 220.f, 410.f);
     auto* ret = new SubbotPanel();
     if (ret && ret->init(width, height)) {
         ret->autorelease();
@@ -92,9 +97,9 @@ void SubbotPanel::refreshStatus() {
     const auto& s = subbot::state();
     const std::string mode = s.recording ? "REC" : (s.playing ? "PLAY" : "IDLE");
     const auto status = fmt::format(
-        "{} | CBF {} | TRAJ {} | INPUTS {} | {} SUBSTEPS/TICK{}",
-        mode, s.cbfEnabled ? "ON" : "OFF",
-        s.trajectoryEnabled ? "ON" : "OFF", s.macro.size(),
+        "{} | CBF {} | TRAJ {} | INPUTS {}\nCURSOR {} + {} | {} SUBSTEPS/TICK{}",
+        mode, s.cbfEnabled ? "ON" : "OFF", s.trajectoryEnabled ? "ON" : "OFF",
+        s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
         subbot::substepsPerPhysicsTick(), s.rateCapped ? " CAPPED" : ""
     );
     m_statusLabel->setString(status.c_str());
@@ -133,9 +138,7 @@ void SubbotPanel::onPlay(CCObject*) {
         return;
     }
     subbot::startPlayback(static_cast<std::uint64_t>(std::max(0, layer->m_currentStep)));
-    if (!subbot::state().playing) {
-        FLAlertLayer::create("Subbot1", "No macro saved. Record a run first.", "OK")->show();
-    }
+    if (!subbot::state().playing) FLAlertLayer::create("Subbot1", "No macro saved. Record a run first.", "OK")->show();
     refreshStatus();
 }
 
@@ -150,5 +153,37 @@ void SubbotPanel::onToggleTrajectory(CCObject*) {
     auto& s = subbot::state();
     s.trajectoryEnabled = !s.trajectoryEnabled;
     subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onSubstepBack(CCObject*) {
+    auto& s = subbot::state();
+    if (s.displayedCursor.substep > 0) --s.displayedCursor.substep;
+    else if (s.displayedCursor.frame > 0) {
+        --s.displayedCursor.frame;
+        s.displayedCursor.substep = subbot::substepsPerPhysicsTick() - 1;
+    }
+    refreshStatus();
+}
+
+void SubbotPanel::onSubstepForward(CCObject*) {
+    auto& s = subbot::state();
+    const auto count = subbot::substepsPerPhysicsTick();
+    if (++s.displayedCursor.substep >= count) {
+        s.displayedCursor.substep = 0;
+        if (s.displayedCursor.frame != UINT64_MAX) ++s.displayedCursor.frame;
+    }
+    refreshStatus();
+}
+
+void SubbotPanel::onFrameBack(CCObject*) {
+    auto& s = subbot::state();
+    if (s.displayedCursor.frame > 0) --s.displayedCursor.frame;
+    refreshStatus();
+}
+
+void SubbotPanel::onFrameForward(CCObject*) {
+    auto& s = subbot::state();
+    if (s.displayedCursor.frame != UINT64_MAX) ++s.displayedCursor.frame;
     refreshStatus();
 }
