@@ -1,14 +1,11 @@
 {
     "geode": "6.1.0",
     "gd": {
-        "win": "2.2091",
-        "mac": "2.2091",
-        "android": "2.2091",
-        "ios": "2.2091"
+        "android": "2.2091"
     },
     "id": "miso517.subbot1",
     "name": "Subbot1",
     "version": "v0.1.0",
     "developer": "miso517",
-    "description": "A frame-accurate Geometry Dash bot and trajectory toolkit."
+    "description": "A frame-accurate Geometry Dash bot and trajectory toolkit for Android."
 }
