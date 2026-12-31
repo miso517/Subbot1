@@ -33,6 +33,7 @@ struct Runtime {
     std::uint64_t playbackStopStep = std::numeric_limits<std::uint64_t>::max();
     std::size_t playbackIndex = 0;
     std::vector<MacroEvent> macro;
+    std::vector<cocos2d::CCPoint> trail;
     core::FrameSubstep displayedCursor{};
     std::uint64_t executedSubsteps = 0;
     bool rateCapped = false;
