@@ -1,4 +1,4 @@
-name: Build Subbot1
+name: Build Subbot1 (Android)
 
 on:
   push:
@@ -24,26 +24,22 @@ jobs:
         run: ./subbot-core-tests
 
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (Android64)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [Win64, Android64]
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Build with Geode SDK
+      - name: Build Android64 with Geode SDK
         id: build
         uses: geode-sdk/build-geode-mod@main
         with:
           sdk: given
-          target: ${{ matrix.target }}
+          target: Android64
 
       - name: Upload .geode artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Subbot1-${{ matrix.target }}
+          name: Subbot1-Android64
           path: ${{ steps.build.outputs.build-output }}
           if-no-files-found: error
