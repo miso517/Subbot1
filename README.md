@@ -1,25 +1,30 @@
 # Subbot1
 
-A Geometry Dash botting and frame-analysis mod targeting **Geometry Dash 2.2091** and **Geode 6.1.0**.
+A Geometry Dash botting and frame-analysis mod targeting **Geometry Dash 2.2091 on Android** and **Geode 6.1.0**.
 
 > **Development status:** early scaffold. The repository is not yet a working level bot. The first implementation establishes the Geode project, checked integer/timeline primitives, and CI build checks. Game-layer input injection, deterministic replay, collision-aware trajectory prediction, and the finished in-game panel are still in progress.
+
+## Platform
+
+- Android 64-bit only (Android64).
+- Windows, macOS, and iOS are not build targets for this project.
 
 ## Planned features
 
 - Record and replay player inputs on a frame/substep timeline.
 - Integrate Click Between Frames (CBF) timing into one bot-owned physics-step pipeline.
-- Store the requested sub-FPS as an unsigned 64-bit integer (`0` is invalid; maximum `18446744073709551615`).
+- Store the requested sub-FPS as an unsigned 64-bit integer (zero is invalid; maximum 18446744073709551615).
 - Provide a frame and substep stepper with safe overflow/underflow handling.
 - Draw predicted trajectories and distinguish predictions from confirmed collision results.
-- Build a compact, keyboard/controller-friendly panel inspired by the workflow of existing bot tools, with an independently implemented UI.
+- Build a compact, touch-friendly panel inspired by the workflow of existing bot tools, with an independently implemented UI.
 
 ## Important sub-FPS limit
 
-The full `uint64_t` range is supported as a **configuration value**. It is not a promise that the game can execute that many physics steps per rendered frame. Runtime work must have a separate, explicit step budget so a very large value cannot freeze the game or overflow memory. The scheduler reports when the runtime budget caps a requested rate.
+The full uint64_t range is supported as a **configuration value**. It is not a promise that the game can execute that many physics steps per rendered frame. Runtime work must have a separate, explicit step budget so a very large value cannot freeze the game or overflow memory. The scheduler reports when the runtime budget caps a requested rate.
 
 ## Build
 
-Use the Geode SDK for Geometry Dash 2.2091 with `GEODE_SDK` configured, then build with CMake. The checked-in GitHub Actions workflow uses the official `geode-sdk/build-geode-mod` action and the Geode version in `mod.json`.
+Use the Geode SDK for Geometry Dash 2.2091 with GEODE_SDK configured, then build with CMake. The checked-in GitHub Actions workflow builds Android64 and runs the standalone core tests.
 
 ## Source research and reuse
 
