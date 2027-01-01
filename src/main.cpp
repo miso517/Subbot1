@@ -222,7 +222,8 @@ void buildStepQueue(
     PlayLayer* layer,
     std::uint32_t stepCount,
     bool allowFirstFrame,
-    bool manualSubstep = false
+    bool manualSubstep = false,
+    double exactFrameDelta = 0.0
 ) {
     auto& s = state();
     stepQueue.clear();
@@ -268,7 +269,11 @@ void buildStepQueue(
             });
     }
 
-    const double frameDelta = std::max(0.0, currentFrameTime - lastFrameTime);
+    const double frameDelta = subbot::core::resolveFrameDelta(
+        currentFrameTime - lastFrameTime,
+        exactFrameDelta,
+        allowFirstFrame
+    );
     const double physicsStepDelta = frameDelta / static_cast<double>(stepCount);
 
     std::size_t inputIndex = 0;
@@ -628,7 +633,10 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
 
         const auto count = manualSubstep ? 1u : calculateStepCount(
             modifiedDelta, layer->m_gameState.m_timeWarp);
-        buildStepQueue(layer, count, manualAdvance, manualSubstep);
+        buildStepQueue(
+            layer, count, manualAdvance, manualSubstep,
+            manualAdvance ? modifiedDelta : 0.0
+        );
         return modifiedDelta;
     }
 
