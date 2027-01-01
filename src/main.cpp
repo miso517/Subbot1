@@ -836,6 +836,29 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             subbot::physics::clearBackstepHistory();
     }
 
+    void onHudTrajectory(CCObject*) {
+        auto& s = subbot::state();
+        s.trajectoryEnabled = !s.trajectoryEnabled;
+        if (!s.trajectoryEnabled) {
+            s.trail.clear();
+            s.prediction.clear();
+            s.hasPreviousTrajectorySample = false;
+        }
+        subbot::saveSettings();
+    }
+
+    void onHudCBF(CCObject*) {
+        auto& s = subbot::state();
+        s.cbfEnabled = !s.cbfEnabled;
+        this->m_queuedButtons.clear();
+        if (s.cbfEnabled) {
+            this->m_clickBetweenSteps = false;
+            this->m_clickOnSteps = false;
+        }
+        subbot::physics::reset();
+        subbot::saveSettings();
+    }
+
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
@@ -878,10 +901,12 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 hudMenu->addChild(item);
             };
             addHud("SB", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
-            addHud("SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep));
-            addHud("FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame));
+            addHud(">SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep));
+            addHud(">FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame));
             addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack));
-            addHud("STEP ON/OFF", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
+            addHud("X STEP", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
+            addHud("X TRJ", startX + gap * 5, menu_selector(SubbotPlayLayer::onHudTrajectory));
+            addHud("X CBF", startX + gap * 6, menu_selector(SubbotPlayLayer::onHudCBF));
             this->addChild(hudMenu, 10000);
         }
         if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
