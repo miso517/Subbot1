@@ -50,6 +50,7 @@ std::vector<TimedInput> pendingInputs;
 std::uint64_t pendingTick = 0;
 double pendingFraction = 0.0;
 std::uint64_t pendingSubstep = 0;
+std::uint64_t nextCommandTick = 0;
 
 double lastFrameTime = 0.0;
 double currentFrameTime = 0.0;
@@ -81,6 +82,7 @@ void reset() {
     pendingTick = 0;
     pendingFraction = 0.0;
     pendingSubstep = 0;
+    nextCommandTick = state().timelineTick;
     firstFrame = true;
     skipUpdate = true;
     inputThisStep = false;
@@ -128,6 +130,11 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
     }
 
     skipUpdate = false;
+    const auto firstTick = s.timelineTick;
+    nextCommandTick = firstTick;
+    s.displayedCursor.frame = firstTick;
+    s.displayedCursor.substep = 0;
+
     if (firstFrame && !allowFirstFrame) {
         firstFrame = false;
         lastFrameTime = currentFrameTime;
@@ -135,6 +142,10 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
         layer->m_queuedButtons.clear();
         stepQueue.clear();
         skipUpdate = true;
+        if (stepCount <= std::numeric_limits<std::uint64_t>::max() - s.timelineTick)
+            s.timelineTick += stepCount;
+        else
+            s.timelineTick = std::numeric_limits<std::uint64_t>::max();
         return;
     }
     firstFrame = false;
@@ -154,10 +165,12 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
     const std::uint32_t subdivisions = substepsPerPhysicsTick();
 
     std::size_t inputIndex = 0;
-    const auto firstTick = static_cast<std::uint64_t>(std::max(0, layer->m_currentStep));
 
     for (std::uint32_t tickIndex = 0; tickIndex < stepCount; ++tickIndex) {
-        const auto tick = firstTick + tickIndex;
+        const auto offset = static_cast<std::uint64_t>(tickIndex);
+        const auto tick = firstTick <= std::numeric_limits<std::uint64_t>::max() - offset
+            ? firstTick + offset
+            : std::numeric_limits<std::uint64_t>::max();
         const double tickStart = lastFrameTime + physicsStepDelta * tickIndex;
         const double tickEnd = tickStart + physicsStepDelta;
         std::vector<Boundary> boundaries;
@@ -286,6 +299,10 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
     }
 
     lastFrameTime = currentFrameTime;
+    if (stepCount <= std::numeric_limits<std::uint64_t>::max() - s.timelineTick)
+        s.timelineTick += stepCount;
+    else
+        s.timelineTick = std::numeric_limits<std::uint64_t>::max();
 }
 
 Step popStepQueue() {
@@ -323,17 +340,6 @@ Step popStepQueue() {
         : 0;
     ++s.executedSubsteps;
     return result;
-}
-
-void updateCursorForTicks(Runtime& s, std::uint32_t ticks) {
-    if (ticks == 0) return;
-    if (auto* layer = PlayLayer::get()) {
-        // Cursor coordinates are physics ticks plus a zero-based subdivision
-        // within that tick. popStepQueue() advances the substep during update.
-        s.displayedCursor.frame = static_cast<std::uint64_t>(
-            std::max(0, layer->m_currentStep));
-        s.displayedCursor.substep = 0;
-    }
 }
 
 } // namespace subbot::physics
@@ -428,7 +434,6 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         const auto count = calculateStepCount(
             modifiedDelta, layer->m_gameState.m_timeWarp);
         buildStepQueue(layer, count, manualAdvance);
-        updateCursorForTicks(s, count);
         return modifiedDelta;
     }
 
@@ -436,10 +441,11 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         auto& s = subbot::state();
         auto* layer = PlayLayer::get();
         if (layer && static_cast<GJBaseGameLayer*>(layer) == static_cast<GJBaseGameLayer*>(this) && !s.cbfEnabled) {
-            s.activePhysicsTick = static_cast<std::uint64_t>(
-                std::max(0, this->m_currentStep));
+            s.activePhysicsTick = nextCommandTick;
             s.activeFraction = 0.0;
             s.activeSubstep = 0;
+            if (nextCommandTick != std::numeric_limits<std::uint64_t>::max())
+                ++nextCommandTick;
         }
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
@@ -606,6 +612,8 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
         auto& s = subbot::state();
+        s.timelineTick = 0;
+        s.timelineTick = 0;
         s.activePhysicsTick = 0;
         s.activeFraction = 0.0;
         s.trail.clear();
