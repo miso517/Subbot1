@@ -336,10 +336,23 @@ bool SubbotPanel::init(float width, float height) {
         menu_selector(SubbotPanel::onStepTick), true);
     addTextButton(m_pages[3], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onBackstep), true);
-    addTextButton(m_pages[3], "HOLD RATE -", leftX, buttonY3, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onHoldRateDown));
-    addTextButton(m_pages[3], "HOLD RATE +", rightX, buttonY3, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onHoldRateUp));
+    // Silicate-style repeat speed multipliers. Each option is a direct
+    // choice so users can switch to 1x, 2x, 4x, 8x or 12x without cycling.
+    constexpr std::array<std::uint32_t, 5> holdMultipliers = {1, 2, 4, 8, 12};
+    const float multiplierWidth = width * 0.17f;
+    const float multiplierCenters[] = {
+        width * 0.10f, width * 0.30f, width * 0.50f,
+        width * 0.70f, width * 0.90f
+    };
+    for (std::size_t i = 0; i < holdMultipliers.size(); ++i) {
+        const auto label = fmt::format("{}X", holdMultipliers[i]);
+        auto* item = addTextButton(
+            m_pages[3], label.c_str(), multiplierCenters[i], buttonY3,
+            multiplierWidth, buttonHeight,
+            menu_selector(SubbotPanel::onHoldMultiplier)
+        );
+        if (item) item->setTag(static_cast<int>(holdMultipliers[i]));
+    }
 
     // TOOLS tab.
     addTextButton(m_pages[4], "CURSOR -", leftX, buttonY1, buttonWidth, buttonHeight,
@@ -403,6 +416,11 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     if (buttonText == "STEPPER") m_stepperToggleLabel = label;
     else if (buttonText == "TRAJECTORY") m_trajectoryToggleLabel = label;
     else if (buttonText == "CBF") m_cbfToggleLabel = label;
+    else if (buttonText == "1X") m_holdMultiplierLabels[0] = label;
+    else if (buttonText == "2X") m_holdMultiplierLabels[1] = label;
+    else if (buttonText == "4X") m_holdMultiplierLabels[2] = label;
+    else if (buttonText == "8X") m_holdMultiplierLabels[3] = label;
+    else if (buttonText == "12X") m_holdMultiplierLabels[4] = label;
     label->setColor(ccc3(228, 241, 253));
     const float fit = (buttonWidth * 0.86f) /
         std::max(1.f, label->getContentSize().width);
@@ -449,13 +467,15 @@ void SubbotPanel::refreshStatus() {
         "{}  |  CBF {}  |  TRAJ {}  |  STEP {}\n"
         "EVENTS {}  |  TICK {}  |  SUB {} / {}\n"
         "SUB-FPS {}  |  PRED {:.2f}s / {:.2f}px\n"
-        "HOLD {} RPS / {}ms  |  PLAYER HB {} / OBJECT HB {} / TRAIL {}",
+        "HOLD {}X  ({} RPS) / {}ms  |  PLAYER HB {} / OBJECT HB {} / TRAIL {}",
         mode, s.cbfEnabled ? "ON" : "OFF",
         s.trajectoryEnabled ? "ON" : "OFF", stepper,
         s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
         subdivisions, s.requestedSubFps,
         s.trajectoryLength, s.trajectoryWidth,
-        s.holdRepeatRate, s.holdRepeatDelayMs,
+        s.holdRepeatMultiplier,
+        s.holdRepeatRate * s.holdRepeatMultiplier,
+        s.holdRepeatDelayMs,
         s.hitboxesEnabled ? "ON" : "OFF",
         s.objectHitboxesEnabled ? "ON" : "OFF",
         s.hitboxTrailEnabled ? "ON" : "OFF"
@@ -478,6 +498,15 @@ void SubbotPanel::refreshStatus() {
         m_cbfToggleLabel->setString(s.cbfEnabled ? "CBF ON" : "CBF OFF");
         m_cbfToggleLabel->setColor(s.cbfEnabled
             ? ccc3(150, 255, 205) : ccc3(228, 241, 253));
+    }
+
+    constexpr std::uint32_t multiplierValues[] = {1, 2, 4, 8, 12};
+    for (std::size_t i = 0; i < std::size(multiplierValues); ++i) {
+        if (m_holdMultiplierLabels[i]) {
+            const bool active = s.holdRepeatMultiplier == multiplierValues[i];
+            m_holdMultiplierLabels[i]->setColor(active
+                ? ccc3(116, 255, 211) : ccc3(228, 241, 253));
+        }
     }
 }
 
@@ -657,18 +686,20 @@ void SubbotPanel::onToggleObjectHitboxes(CCObject*) {
     refreshStatus();
 }
 
-void SubbotPanel::onHoldRateDown(CCObject*) {
-    auto& s = subbot::state();
-    s.holdRepeatRate = s.holdRepeatRate <= 5 ? 1 : s.holdRepeatRate - 5;
-    subbot::saveSettings();
-    refreshStatus();
-}
+void SubbotPanel::onHoldMultiplier(CCObject* sender) {
+    auto* item = static_cast<CCMenuItem*>(sender);
+    if (!item) return;
 
-void SubbotPanel::onHoldRateUp(CCObject*) {
-    auto& s = subbot::state();
-    s.holdRepeatRate = std::min<std::uint32_t>(240, s.holdRepeatRate + 5);
-    subbot::saveSettings();
-    refreshStatus();
+    const auto value = static_cast<std::uint32_t>(item->getTag());
+    switch (value) {
+        case 1: case 2: case 4: case 8: case 12:
+            subbot::state().holdRepeatMultiplier = value;
+            subbot::saveSettings();
+            refreshStatus();
+            break;
+        default:
+            break;
+    }
 }
 
 void SubbotPanel::onHoldDelayDown(CCObject*) {
