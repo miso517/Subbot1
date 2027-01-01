@@ -114,7 +114,7 @@ void bumpPlayer(
         player->m_isAccelerating = false;
         if (objectType == 0x22) {
             player->m_isAccelerating = true;
-            player->m_lastGroundedPos = {0.f, 0.f};
+            player->m_lastGroundedPos = CCPoint{0.f, 0.f};
         }
         return;
     }
@@ -467,7 +467,7 @@ void teleportPlayer(
 
         if (portal->m_objectID == 0x2eb) {
             portalPosition = portal->getRealPosition();
-            destinationPosition = {
+            destinationPosition = CCPoint{
                 playerPosition.x,
                 portalPosition.y + portal->m_teleportYOffset
             };
