@@ -730,6 +730,31 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(SubbotPlayerObject, PlayerObject) {
+    void incrementJumps() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::incrementJumps();
+    }
+
+    void playDeathEffect() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::playDeathEffect();
+    }
+
+    void playSpawnEffect() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::playSpawnEffect();
+    }
+
+    void playSpiderDashEffect(CCPoint from, CCPoint to) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::playSpiderDashEffect(from, to);
+    }
+
+    void removePendingCheckpoint() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::removePendingCheckpoint();
+    }
+
     void ringJump(RingObject* ring, bool skipCheck) {
         if (subbot::trajectory::simulator().isFakePlayer(this)) {
             subbot::trajectory::simphys::ringJump(this, ring);
