@@ -143,6 +143,7 @@ bool Simulator::hasDied(PlayerObject* player) const {
 void Simulator::markDead(PlayerObject* player) {
     if (player == m_fakePlayers[0]) m_dead[0] = true;
     else if (player == m_fakePlayers[1]) m_dead[1] = true;
+    if (isFakePlayer(player)) player->m_isDead = true;
 }
 
 PlayerObject* Simulator::otherFake(PlayerObject* player) const {
@@ -204,7 +205,8 @@ void Simulator::copyPlayerState(PlayerObject* destination, PlayerObject* source)
     destination->m_isOutOfBounds = false;
     destination->m_holdingButtons = source->m_holdingButtons;
     destination->m_maybeLastGroundObject = nullptr;
-    destination->m_touchingRings->removeAllObjects();
+    if (destination->m_touchingRings)
+        destination->m_touchingRings->removeAllObjects();
     destination->m_touchedRings.clear();
     destination->m_usedRings.clear();
     destination->setVisible(false);
@@ -277,7 +279,8 @@ void Simulator::simulatePath(
     PlayerObject* otherFake = m_fakePlayers[playerIndex == 0 ? 1 : 0];
 
     const bool syncBoth = layer->m_gameState.m_isDualMode &&
-        !layer->m_levelSettings->m_twoPlayerMode && otherReal && otherFake;
+        layer->m_levelSettings && !layer->m_levelSettings->m_twoPlayerMode &&
+        otherReal && otherFake;
     if (syncBoth) copyPlayerState(otherFake, otherReal);
 
     m_dead = {false, false};
