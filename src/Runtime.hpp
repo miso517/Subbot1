@@ -42,6 +42,9 @@ struct Runtime {
     std::uint64_t requestedSubFps = 240;
     bool cbfEnabled = true;
     bool trajectoryEnabled = true;
+    bool trajectoryTrailEnabled = true;
+    double trajectoryLength = 0.55;
+    double trajectoryWidth = 2.2;
 
     bool recording = false;
     bool playing = false;
@@ -113,6 +116,13 @@ inline void loadSettings() {
 
     s.cbfEnabled = mod->getSavedValue<bool>("cbf-enabled", true);
     s.trajectoryEnabled = mod->getSavedValue<bool>("trajectory-enabled", true);
+    s.trajectoryTrailEnabled = mod->getSavedValue<bool>("trajectory-trail-enabled", true);
+    s.trajectoryLength = std::clamp(
+        mod->getSavedValue<double>("trajectory-length", 0.55), 0.05, 5.0
+    );
+    s.trajectoryWidth = std::clamp(
+        mod->getSavedValue<double>("trajectory-width", 2.2), 0.5, 8.0
+    );
 
     const auto savedMacro = mod->getSavedValue<std::string>("macro-data", "");
     s.macro.clear();
@@ -194,6 +204,9 @@ inline void saveSettings() {
     mod->setSavedValue("subfps", std::to_string(s.requestedSubFps));
     mod->setSavedValue("cbf-enabled", s.cbfEnabled);
     mod->setSavedValue("trajectory-enabled", s.trajectoryEnabled);
+    mod->setSavedValue("trajectory-trail-enabled", s.trajectoryTrailEnabled);
+    mod->setSavedValue("trajectory-length", s.trajectoryLength);
+    mod->setSavedValue("trajectory-width", s.trajectoryWidth);
 }
 
 inline void saveMacro() {
