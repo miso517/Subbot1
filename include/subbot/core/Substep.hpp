@@ -43,7 +43,7 @@ struct SubstepPlan {
 // which rounds deltas back to vanilla 1/240-second quanta.
 [[nodiscard]] inline double manualSubstepDelta(
     double timewarp,
-    std::uint32_t subdivisionsPerTick
+    std::uint64_t subdivisionsPerTick
 ) noexcept {
     if (!std::isfinite(timewarp) || subdivisionsPerTick == 0) {
         return 0.0;
