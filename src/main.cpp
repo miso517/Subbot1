@@ -957,10 +957,10 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         auto& s = subbot::state();
         if (!s.stepperEnabled) {
             s.stepperEnabled = true;
-            s.stepperPaused = true;
             subbot::physics::beginBackstepHistory(PlayLayer::get());
         }
-        if (s.stepperPaused) s.pendingAdvance = subbot::StepAdvance::Substep;
+        s.stepperPaused = true;
+        s.pendingAdvance = subbot::StepAdvance::Substep;
     }
 
     void onHudFrame(CCObject*) {
