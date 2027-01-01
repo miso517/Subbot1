@@ -76,6 +76,77 @@ void drawTriangle(CCDrawNode* node, std::array<CCPoint, 3> points,
 
 
 
+template <class Callback>
+void iterateVisibleObjects(GJBaseGameLayer* layer, Callback&& callback) {
+    if (!layer) return;
+    const auto& sections = layer->m_sections;
+    if (sections.empty()) return;
+
+    const int left = std::max(0, layer->m_leftSectionIndex);
+    const int right = std::min(
+        layer->m_rightSectionIndex,
+        static_cast<int>(sections.size()) - 1
+    );
+
+    for (int i = left; i <= right; ++i) {
+        auto* horizontal = sections[i];
+        if (!horizontal || i >= static_cast<int>(layer->m_sectionSizes.size()) ||
+            !layer->m_sectionSizes[i]) {
+            continue;
+        }
+
+        const int bottom = std::max(0, layer->m_bottomSectionIndex);
+        const int top = std::min(
+            layer->m_topSectionIndex,
+            static_cast<int>(horizontal->size()) - 1
+        );
+        const int sizeTop = std::min(
+            top, static_cast<int>(layer->m_sectionSizes[i]->size()) - 1
+        );
+
+        for (int j = bottom; j <= sizeTop; ++j) {
+            auto* section = horizontal->at(j);
+            if (!section) continue;
+
+            const int count = std::min(
+                static_cast<int>(section->size()),
+                layer->m_sectionSizes[i]->at(j)
+            );
+            for (int k = 0; k < count; ++k) {
+                if (auto* object = section->at(k)) callback(object);
+            }
+        }
+    }
+}
+
+cocos2d::CCRect objectSpaceViewport(cocos2d::CCNode* objectLayer) {
+    if (!objectLayer) return {};
+    auto* director = CCDirector::sharedDirector();
+    if (!director) return {};
+
+    const auto size = director->getWinSize();
+    const auto worldToObject = objectLayer->worldToNodeTransform();
+    const std::array<CCPoint, 4> corners = {
+        CCPointApplyAffineTransform({0.f, 0.f}, worldToObject),
+        CCPointApplyAffineTransform({size.width, 0.f}, worldToObject),
+        CCPointApplyAffineTransform({0.f, size.height}, worldToObject),
+        CCPointApplyAffineTransform({size.width, size.height}, worldToObject)
+    };
+
+    float minX = corners[0].x;
+    float maxX = corners[0].x;
+    float minY = corners[0].y;
+    float maxY = corners[0].y;
+    for (auto const& corner : corners) {
+        minX = std::min(minX, corner.x);
+        maxX = std::max(maxX, corner.x);
+        minY = std::min(minY, corner.y);
+        maxY = std::max(maxY, corner.y);
+    }
+    return CCRect(minX, minY, maxX - minX, maxY - minY);
+}
+
+
 } // namespace
 
 Hitboxes::~Hitboxes() {
@@ -89,7 +160,10 @@ void Hitboxes::init(GJBaseGameLayer* layer) {
     m_drawNode = DrawNode::create();
     m_trailNode = DrawNode::create();
     if (!m_drawNode || !m_trailNode) {
-        destroy();
+        // Nodes which were created successfully are still owned by their
+        // autorelease pool here; do not release them as retained members.
+        m_drawNode = nullptr;
+        m_trailNode = nullptr;
         return;
     }
 
