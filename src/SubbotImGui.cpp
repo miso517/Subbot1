@@ -29,7 +29,7 @@ bool stepBackward(PlayLayer*);
 namespace subbot::ui {
 namespace {
 
-bool g_panelOpen = true;
+bool g_panelOpen = false;
 float g_lastScale = 1.0f;
 std::string g_notice;
 float g_noticeTimer = 0.0f;
@@ -572,7 +572,7 @@ void draw() {
         ? ImGuiCocos::InputMode::Blocking
         : ImGuiCocos::InputMode::Default);
     if (g_panelOpen) drawPanel(layer, scale);
-    else drawMiniDock(layer, scale);
+    else if (layer) drawMiniDock(layer, scale);
     pruneHoldStates();
 }
 
