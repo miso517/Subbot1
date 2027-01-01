@@ -98,7 +98,11 @@ CCPoint Renderer::convertPlayerPoint(PlayerObject* player, CCPoint point) const 
     const auto world = player->getParent()
         ? player->getParent()->convertToWorldSpace(point)
         : player->convertToWorldSpace(point);
-    return m_parent->convertToNodeSpace(world);
+    // Prediction points and hitboxes are stored in object-layer space. The
+    // DrawNode's additional transform maps that space into its render parent.
+    return m_objectLayer
+        ? m_objectLayer->convertToNodeSpace(world)
+        : m_parent->convertToNodeSpace(world);
 }
 
 CCRect Renderer::convertPlayerRect(PlayerObject* player, CCRect rect) const {
@@ -186,7 +190,10 @@ static void drawLevelHitboxes(CCDrawNode* node, GJBaseGameLayer* layer, float wi
         const int top = std::min(
             layer->m_topSectionIndex, static_cast<int>(horizontal->size()) - 1
         );
-        for (int j = bottom; j <= top; ++j) {
+        const int sectionSizeTop = std::min(
+            top, static_cast<int>(layer->m_sectionSizes[i]->size()) - 1
+        );
+        for (int j = bottom; j <= sectionSizeTop; ++j) {
             auto* section = horizontal->at(j);
             if (!section) continue;
 
@@ -274,38 +281,135 @@ static void drawLevelHitboxes(CCDrawNode* node, GJBaseGameLayer* layer, float wi
     }
 }
 
+void Renderer::captureHitboxTrail(GJBaseGameLayer* gameLayer, float dt) {
+    if (!gameLayer || !m_objectLayer || !subbot::state().hitboxTrailEnabled) {
+        for (auto& trail : m_hitboxTrail) trail.clear();
+        m_hitboxTrailAccumulator = 0.f;
+        return;
+    }
+
+    m_hitboxTrailAccumulator += std::clamp(dt, 0.f, 0.25f);
+    constexpr float kSampleInterval = 1.f / 30.f;
+    if (m_hitboxTrailAccumulator < kSampleInterval) return;
+    m_hitboxTrailAccumulator = std::fmod(m_hitboxTrailAccumulator, kSampleInterval);
+
+    PlayerObject* players[] = {gameLayer->m_player1, gameLayer->m_player2};
+    constexpr std::size_t kMaxSamples = 180; // six seconds at 30 Hz
+    for (std::size_t i = 0; i < 2; ++i) {
+        auto* player = players[i];
+        if (!player || player->m_isDead) continue;
+
+        HitboxTrailSample sample{};
+        sample.outer = player->getObjectRect();
+        sample.inner = player->getObjectRect(0.3f, 0.3f);
+        if (auto* box = player->getOrientedBox()) {
+            sample.oriented = box->m_corners;
+            sample.hasOriented = true;
+        }
+        auto& trail = m_hitboxTrail[i];
+        trail.push_back(sample);
+        while (trail.size() > kMaxSamples) trail.pop_front();
+    }
+}
+
+void Renderer::drawHitboxTrail(float zoom) {
+    if (!m_node) return;
+    const float width = 0.55f / std::max(0.1f, zoom);
+
+    for (std::size_t playerIndex = 0; playerIndex < m_hitboxTrail.size(); ++playerIndex) {
+        const auto& trail = m_hitboxTrail[playerIndex];
+        const ccColor4F base = playerIndex == 0
+            ? ccc4f(0.10f, 0.82f, 1.0f, 1.0f)
+            : ccc4f(1.0f, 0.58f, 0.16f, 1.0f);
+        for (std::size_t i = 0; i < trail.size(); ++i) {
+            const auto& sample = trail[i];
+            const float fade = 0.06f + 0.38f *
+                (static_cast<float>(i + 1) /
+                 static_cast<float>(std::max<std::size_t>(1, trail.size())));
+            const ccColor4F outer = ccc4f(base.r, base.g, base.b, fade);
+            const ccColor4F inner = ccc4f(base.r, base.g, base.b, fade * 0.65f);
+            m_node->drawRect(
+                sample.outer, {0.f, 0.f, 0.f, 0.f}, width, outer
+            );
+            m_node->drawRect(
+                sample.inner, {0.f, 0.f, 0.f, 0.f}, width * 0.72f, inner
+            );
+            if (sample.hasOriented) {
+                m_node->drawPolygon(
+                    sample.oriented.data(), 4,
+                    {0.f, 0.f, 0.f, 0.f}, width * 0.72f, outer
+                );
+            }
+        }
+    }
+}
+
 void Renderer::draw(
     std::vector<Path> const& paths,
     float minDist,
     GJBaseGameLayer* gameLayer,
-    bool drawHitboxes
+    bool drawHitboxes,
+    bool drawHitboxTrailEnabled,
+    float dt
 ) {
     if (!m_node) return;
     syncToObjectLayer();
     m_node->clear();
     m_node->setVisible(true);
 
+    const float zoom = gameLayer
+        ? std::max(0.1f, gameLayer->m_gameState.m_cameraZoom) : 1.f;
     if (drawHitboxes && gameLayer) {
-        const float zoom = std::max(0.1f, gameLayer->m_gameState.m_cameraZoom);
+        if (drawHitboxTrailEnabled) captureHitboxTrail(gameLayer, dt);
+        else for (auto& trail : m_hitboxTrail) trail.clear();
+
+        if (drawHitboxTrailEnabled) drawHitboxTrail(zoom);
+
         const float hitboxWidth = 0.65f / zoom;
         drawLevelHitboxes(m_node, gameLayer, hitboxWidth);
         drawPlayerHitboxes(m_node, gameLayer->m_player1, hitboxWidth);
         if (gameLayer->m_gameState.m_isDualMode)
             drawPlayerHitboxes(m_node, gameLayer->m_player2, hitboxWidth);
+    } else {
+        for (auto& trail : m_hitboxTrail) trail.clear();
     }
 
     for (auto const& path : paths) {
         if (path.points.empty()) continue;
 
         mergeClosePoints(path.points, minDist, m_merged);
+        const ccColor4F glow = ccc4f(
+            path.color.r, path.color.g, path.color.b, path.color.a * 0.20f
+        );
         if (m_merged.size() == 1) {
+            m_node->drawSegment(
+                m_merged[0], m_merged[0], path.width * 2.8f, glow
+            );
             m_node->drawSegment(m_merged[0], m_merged[0], path.width, path.color);
         } else {
+            // Silicate's line renderer is outline-only. Render a diffuse outer
+            // pass first, then the crisp core pass for better contrast.
+            for (size_t i = 1; i < m_merged.size(); i++) {
+                m_node->drawSegment(
+                    m_merged[i - 1], m_merged[i], path.width * 2.8f, glow
+                );
+            }
             for (size_t i = 1; i < m_merged.size(); i++) {
                 m_node->drawSegment(
                     m_merged[i - 1], m_merged[i], path.width, path.color
                 );
             }
+            const auto endpoint = m_merged.back();
+            const float markerRadius = std::max(2.0f, path.width * 1.35f);
+            const auto markerSegments = static_cast<unsigned int>(
+                std::clamp(markerRadius * 5.f, 12.f, 40.f)
+            );
+            m_node->drawCircle(
+                endpoint, markerRadius,
+                ccc4f(path.color.r, path.color.g, path.color.b, path.color.a * 0.20f),
+                std::max(0.8f, path.width * 0.55f),
+                path.color, markerSegments
+            );
         }
 
         if (!path.death) continue;
