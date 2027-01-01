@@ -1,6 +1,7 @@
 #include "SubbotPanel.hpp"
 #include "Runtime.hpp"
 #include "SlcReplay.hpp"
+#include "HoldRepeatMenuItem.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
@@ -350,11 +351,11 @@ bool SubbotPanel::init(float width, float height) {
 
     // STEP tab.
     addTextButton(m_pages[3], "> SUBSTEP", leftX, buttonY1, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onStepSubstep));
+        menu_selector(SubbotPanel::onStepSubstep), true);
     addTextButton(m_pages[3], "> FRAME", rightX, buttonY1, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onStepFrame));
+        menu_selector(SubbotPanel::onStepFrame), true);
     addTextButton(m_pages[3], "> PHYSICS TICK", leftX, buttonY2, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onStepTick));
+        menu_selector(SubbotPanel::onStepTick), true);
     addTextButton(m_pages[3], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onBackstep));
 
@@ -397,7 +398,8 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     float y,
     float buttonWidth,
     float buttonHeight,
-    SEL_MenuHandler callback
+    SEL_MenuHandler callback,
+    bool repeatOnHold
 ) {
     // True blue-gray glass, independent of GD's orange GJ_square01 art.
     auto* background = makeGlassPanel(
@@ -422,7 +424,11 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     label->setPosition({buttonWidth * 0.5f, buttonHeight * 0.5f});
     background->addChild(label, 5);
 
-    auto* item = CCMenuItemSpriteExtra::create(background, this, callback);
+    CCMenuItemSpriteExtra* item = repeatOnHold
+        ? static_cast<CCMenuItemSpriteExtra*>(
+            HoldRepeatMenuItem::create(background, this, callback)
+        )
+        : CCMenuItemSpriteExtra::create(background, this, callback);
     if (!item) return nullptr;
     item->setPosition({x, y});
     menu->addChild(item);
