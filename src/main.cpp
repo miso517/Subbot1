@@ -176,7 +176,7 @@ bool stepBackward(PlayLayer* layer) {
     s.playing = target.playing;
     if (s.recording && s.macro.size() > target.macroSize)
         s.macro.resize(target.macroSize);
-    s.pendingAdvance = StepAdvance::None;
+    clearAdvanceQueue();
     s.stepperPaused = true;
     reset();
     return true;
@@ -552,7 +552,7 @@ class $modify(SubbotScheduler, CCScheduler) {
                 playLayer->m_queuedButtons.clear();
             }
 
-            if (s.pendingAdvance == subbot::StepAdvance::None) {
+            if (s.advanceQueue.empty()) {
                 lastFrameTime = currentFrameTime;
                 inputVector.clear();
                 stepQueue.clear();
@@ -633,10 +633,11 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         double modifiedDelta = 0.0;
 
         if (s.stepperEnabled && s.stepperPaused) {
-            if (s.pendingAdvance == subbot::StepAdvance::None) return 0.0;
+            const auto requestedAdvance = subbot::takeAdvance();
+            if (requestedAdvance == subbot::StepAdvance::None) return 0.0;
 
             manualAdvance = true;
-            if (s.pendingAdvance == subbot::StepAdvance::Substep) {
+            if (requestedAdvance == subbot::StepAdvance::Substep) {
                 // Geometry Dash's getModifiedDelta rounds to 1/240-second
                 // quanta. A 1/(240*N) substep therefore rounds to zero if it
                 // is passed through that function. Manual substeps deliberately
@@ -649,7 +650,7 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
                 layer->m_extraDelta = 0.0;
                 currentFrameTime = lastFrameTime + quantum;
                 modifiedDelta = quantum;
-            } else if (s.pendingAdvance == subbot::StepAdvance::PhysicsTick) {
+            } else if (requestedAdvance == subbot::StepAdvance::PhysicsTick) {
                 // Feed exactly one vanilla 240 Hz quantum to GD. The CBF
                 // splitter below subdivides the player update within that tick.
                 const float timewarp = std::min(1.0f, layer->m_gameState.m_timeWarp);
@@ -660,7 +661,6 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
             } else {
                 modifiedDelta = GJBaseGameLayer::getModifiedDelta(dt);
             }
-            s.pendingAdvance = subbot::StepAdvance::None;
             s.stepperPaused = true;
         } else {
             modifiedDelta = GJBaseGameLayer::getModifiedDelta(dt);
@@ -993,7 +993,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             subbot::physics::beginBackstepHistory(PlayLayer::get());
         }
         s.stepperPaused = true;
-        s.pendingAdvance = subbot::StepAdvance::Substep;
+        subbot::queueAdvance(subbot::StepAdvance::Substep);
     }
 
     void onHudFrame(CCObject*) {
@@ -1004,7 +1004,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             subbot::physics::beginBackstepHistory(PlayLayer::get());
         }
         s.stepperPaused = true;
-        s.pendingAdvance = subbot::StepAdvance::Frame;
+        subbot::queueAdvance(subbot::StepAdvance::Frame);
     }
 
     void onHudBack(CCObject*) {
@@ -1017,7 +1017,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         auto& s = subbot::state();
         s.stepperEnabled = !s.stepperEnabled;
         s.stepperPaused = s.stepperEnabled;
-        s.pendingAdvance = subbot::StepAdvance::None;
+        subbot::clearAdvanceQueue();
         s.stepperSubstepIndex = 0;
         if (s.stepperEnabled)
             subbot::physics::beginBackstepHistory(PlayLayer::get());
@@ -1144,6 +1144,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
         s.stepperSubstepIndex = 0;
+        subbot::clearAdvanceQueue();
         if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         s.activePhysicsTick = 0;
         s.activeFraction = 0.0;
