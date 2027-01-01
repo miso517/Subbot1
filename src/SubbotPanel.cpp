@@ -22,39 +22,99 @@ bool stepBackward(PlayLayer*);
 }
 
 namespace {
-geode::NineSlice* makeGlassPanel(
+void drawRoundedRect(
+    cocos2d::CCDrawNode* node,
+    float width,
+    float height,
+    float radius,
+    cocos2d::ccColor4F fill,
+    float borderWidth = 0.f,
+    cocos2d::ccColor4F border = ccc4f(0.f, 0.f, 0.f, 0.f)
+) {
+    if (!node || width <= 0.f || height <= 0.f) return;
+    radius = std::clamp(radius, 0.f, std::min(width, height) * 0.5f);
+
+    constexpr int kSegmentsPerCorner = 7;
+    std::array<cocos2d::CCPoint, kSegmentsPerCorner * 4> vertices{};
+    const cocos2d::CCPoint centers[4] = {
+        {radius, radius},
+        {width - radius, radius},
+        {width - radius, height - radius},
+        {radius, height - radius}
+    };
+    const float startAngles[4] = {180.f, 270.f, 0.f, 90.f};
+    std::size_t index = 0;
+    for (int corner = 0; corner < 4; ++corner) {
+        for (int segment = 0; segment < kSegmentsPerCorner; ++segment) {
+            const float angle = CC_DEGREES_TO_RADIANS(
+                startAngles[corner] + 90.f * segment /
+                    static_cast<float>(kSegmentsPerCorner - 1)
+            );
+            vertices[index++] = {
+                centers[corner].x + std::cos(angle) * radius,
+                centers[corner].y + std::sin(angle) * radius
+            };
+        }
+    }
+    node->drawPolygon(
+        vertices.data(),
+        static_cast<unsigned int>(vertices.size()),
+        fill,
+        borderWidth,
+        border
+    );
+}
+
+cocos2d::CCDrawNode* makeGlassPanel(
     cocos2d::CCSize size,
     cocos2d::ccColor3B tint,
     GLubyte opacity,
     float inset = 10.f
 ) {
-    auto* panel = geode::NineSlice::create(
-        "GJ_square01.png",
-        cocos2d::CCRect{},
-        {inset, inset, inset, inset}
-    );
+    auto* panel = cocos2d::CCDrawNode::create();
     if (!panel) return nullptr;
     panel->setContentSize(size);
-    panel->setColor(tint);
-    panel->setOpacity(opacity);
+    panel->setAnchorPoint({0.5f, 0.5f});
+    panel->disableDrawArea();
+
+    const auto fill = ccc4f(
+        tint.r / 255.f,
+        tint.g / 255.f,
+        tint.b / 255.f,
+        opacity / 255.f
+    );
+    const auto edge = ccc4f(0.82f, 0.91f, 1.0f, 0.28f);
+    drawRoundedRect(panel, size.width, size.height, inset, fill, 0.8f, edge);
     return panel;
 }
 
 void addGloss(cocos2d::CCNode* parent, float width, float height, float alpha = 24.f) {
     if (!parent) return;
-    auto* shine = cocos2d::CCLayerColor::create(
-        ccc4(225, 242, 255, static_cast<GLubyte>(alpha)),
-        std::max(1.f, width - 10.f),
-        std::max(2.f, height * 0.27f)
-    );
+    auto* shine = cocos2d::CCDrawNode::create();
     if (!shine) return;
-    shine->setPosition({5.f, height * 0.65f});
+    const float shineWidth = std::max(1.f, width - 14.f);
+    const float shineHeight = std::max(2.f, height * 0.22f);
+    shine->setContentSize({shineWidth, shineHeight});
+    shine->setAnchorPoint({0.5f, 0.5f});
+    shine->disableDrawArea();
+    drawRoundedRect(
+        shine,
+        shineWidth,
+        shineHeight,
+        std::min(8.f, shineHeight * 0.5f),
+        ccc4f(0.82f, 0.92f, 1.0f, alpha / 255.f)
+    );
+    shine->setPosition({width * 0.5f, height * 0.80f});
     parent->addChild(shine, 3);
-}
 }
 
 bool SubbotPanel::init(float width, float height) {
     if (!Popup::init(width, height, "GJ_square01.png")) return false;
+
+    // Popup's default GJ_square01 background is the orange/brown surface
+    // visible in the screen recording. Hide it entirely and draw our own
+    // cool translucent glass surfaces below.
+    if (m_bgSprite) m_bgSprite->setOpacity(0);
     setTitle("SUBBOT", "goldFont.fnt", 0.66f);
 
     const auto win = CCDirector::sharedDirector()->getWinSize();
@@ -140,7 +200,7 @@ bool SubbotPanel::init(float width, float height) {
 
     m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
     if (!m_statusLabel) return false;
-    m_statusLabel->setScale(std::clamp(m_fontScale * 0.65f, 0.18f, 0.34f));
+    m_statusLabel->setScale(std::clamp(m_fontScale * 0.92f, 0.30f, 0.44f));
     m_statusLabel->setColor(ccc3(190, 215, 238));
     m_statusLabel->setPosition({centerX, height * 0.675f});
     m_statusLabel->setWidth(width * 0.90f);
@@ -152,7 +212,7 @@ bool SubbotPanel::init(float width, float height) {
     // original Tabby/ImGui Win32 renderer cannot run on Android unchanged.
     auto* navigationTitle = CCLabelBMFont::create("NAVIGATION", "chatFont.fnt");
     if (navigationTitle) {
-        navigationTitle->setScale(std::clamp(m_fontScale * 0.58f, 0.18f, 0.30f));
+        navigationTitle->setScale(std::clamp(m_fontScale * 0.82f, 0.27f, 0.40f));
         navigationTitle->setColor(ccc3(150, 178, 205));
         navigationTitle->setPosition({centerX, height * 0.595f});
         m_mainLayer->addChild(navigationTitle, 10);
@@ -241,7 +301,7 @@ bool SubbotPanel::init(float width, float height) {
 
     auto* mainTitle = CCLabelBMFont::create("MAIN", "chatFont.fnt");
     if (mainTitle) {
-        mainTitle->setScale(std::clamp(m_fontScale * 0.58f, 0.18f, 0.30f));
+        mainTitle->setScale(std::clamp(m_fontScale * 0.82f, 0.27f, 0.40f));
         mainTitle->setColor(ccc3(150, 178, 205));
         mainTitle->setPosition({centerX, height * 0.475f});
         m_mainLayer->addChild(mainTitle, 10);
@@ -337,23 +397,15 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     float buttonHeight,
     SEL_MenuHandler callback
 ) {
-    // Silicate-style glass buttons: low-alpha cool fill, soft sheen and
-    // a fine translucent edge instead of an opaque stretched sprite.
+    // True blue-gray glass, independent of GD's orange GJ_square01 art.
     auto* background = makeGlassPanel(
         {buttonWidth, buttonHeight},
-        ccc3(190, 211, 241),
-        38,
+        ccc3(42, 74, 108),
+        218,
         8.f
     );
     if (!background) return nullptr;
-    addGloss(background, buttonWidth, buttonHeight, 20.f);
-    auto* edge = CCDrawNode::create();
-    if (edge) {
-        const auto border = ccc4f(0.88f, 0.93f, 1.0f, 0.18f);
-        edge->drawSegment({4.f, 1.f}, {buttonWidth - 4.f, 1.f}, 0.7f, border);
-        edge->drawSegment({4.f, buttonHeight - 1.f}, {buttonWidth - 4.f, buttonHeight - 1.f}, 0.7f, border);
-        background->addChild(edge, 4);
-    }
+    addGloss(background, buttonWidth, buttonHeight, 24.f);
 
     auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
     if (!label) return nullptr;
