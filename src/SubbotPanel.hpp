@@ -10,7 +10,7 @@ public:
 
 private:
     bool init(float width, float height);
-    cocos2d::CCMenuItemSpriteExtra* addTextButton(cocos2d::CCMenu*, const char*, float, float, cocos2d::SEL_MenuHandler);
+    ::CCMenuItemSpriteExtra* addTextButton(cocos2d::CCMenu*, const char*, float, float, cocos2d::SEL_MenuHandler);
     void refreshStatus();
     void onSubFpsChanged(std::string const&);
     void onRecord(cocos2d::CCObject*);
