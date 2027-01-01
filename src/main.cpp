@@ -1080,12 +1080,13 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         if (hudMenu) {
             hudMenu->setPosition({0.f, 0.f});
             hudMenu->setID("subbot-hud-menu");
-            const float sx = std::clamp(win.width / 900.f, 0.70f, 1.0f);
-            const float buttonWidth = 48.f * sx;
-            const float buttonHeight = 31.f * sx;
-            const float hudY = win.height - (buttonHeight * 0.5f + 8.f * sx);
-            const float startX = buttonWidth * 0.5f + 5.f * sx;
-            const float gap = 54.f * sx;
+            const float sx = std::clamp(win.width / 560.f, 0.55f, 1.0f);
+            const float buttonWidth = 68.f * sx;
+            const float buttonHeight = 42.f * sx;
+            const float gap = 78.f * sx;
+            const float rowWidth = buttonWidth + gap * 6.f;
+            const float hudY = win.height - (buttonHeight * 0.5f + 9.f * sx);
+            const float startX = (win.width - rowWidth) * 0.5f + buttonWidth * 0.5f;
             auto addHud = [&](const char* text, float x, SEL_MenuHandler callback,
                                bool repeatOnHold = false) {
                 auto* glass = geode::NineSlice::create(
@@ -1113,9 +1114,20 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 label->setColor(ccc3(230, 242, 255));
                 const float fit = (buttonWidth * 0.88f) /
                     std::max(1.f, label->getContentSize().width);
-                label->setScale(std::min(0.31f * sx, fit));
+                label->setScale(std::min(0.40f * sx, fit));
                 label->setPosition({buttonWidth * 0.5f, buttonHeight * 0.5f});
                 glass->addChild(label, 4);
+
+                auto* outline = CCDrawNode::create();
+                if (outline) {
+                    outline->drawRect(
+                        cocos2d::CCRect(1.f, 1.f, buttonWidth - 2.f, buttonHeight - 2.f),
+                        ccc4f(0.f, 0.f, 0.f, 0.f),
+                        0.85f,
+                        ccc4f(0.78f, 0.90f, 1.f, 0.48f)
+                    );
+                    glass->addChild(outline, 5);
+                }
 
                 CCMenuItemSpriteExtra* item = repeatOnHold
                     ? static_cast<CCMenuItemSpriteExtra*>(
@@ -1126,13 +1138,13 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 item->setPosition({x, hudY});
                 hudMenu->addChild(item);
             };
-            addHud("SB", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
-            addHud(">SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep), true);
-            addHud(">FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame), true);
+            addHud("MENU", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
+            addHud("SUBSTEP", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep), true);
+            addHud("FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame), true);
             addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack), true);
-            addHud("X STEP", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
-            addHud("X TRJ", startX + gap * 5, menu_selector(SubbotPlayLayer::onHudTrajectory));
-            addHud("X CBF", startX + gap * 6, menu_selector(SubbotPlayLayer::onHudCBF));
+            addHud("STEP", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
+            addHud("TRJ", startX + gap * 5, menu_selector(SubbotPlayLayer::onHudTrajectory));
+            addHud("CBF", startX + gap * 6, menu_selector(SubbotPlayLayer::onHudCBF));
             this->addChild(hudMenu, 10000);
         }
         if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
