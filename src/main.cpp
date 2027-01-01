@@ -2,16 +2,14 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/CCScheduler.hpp>
-#include <Geode/cocos/draw_nodes/CCDrawNode.h>
-#include <Geode/ui/NineSlice.hpp>
 #include <Geode/binding/CheckpointObject.hpp>
 
 #include "Runtime.hpp"
-#include "HoldRepeatMenuItem.hpp"
-#include "SubbotPanel.hpp"
+#include "SubbotImGui.hpp"
 #include "trajectory/Renderer.hpp"
 #include "trajectory/Simulator.hpp"
 #include "trajectory/Hitboxes.hpp"
@@ -32,56 +30,7 @@ namespace {
 std::unique_ptr<subbot::trajectory::Renderer> g_trajectoryRenderer;
 subbot::trajectory::Hitboxes g_hitboxes;
 
-cocos2d::CCDrawNode* makeHudGlassSurface(
-    float width,
-    float height,
-    cocos2d::ccColor4F fill
-) {
-    auto* node = cocos2d::CCDrawNode::create();
-    if (!node) return nullptr;
-    node->setContentSize({width, height});
-    node->setAnchorPoint({0.5f, 0.5f});
-    node->disableDrawArea();
 
-    const float radius = std::min(12.f, std::min(width, height) * 0.28f);
-    constexpr int segmentsPerCorner = 7;
-    std::array<cocos2d::CCPoint, segmentsPerCorner * 4> vertices{};
-    const cocos2d::CCPoint centers[4] = {
-        {radius, radius},
-        {width - radius, radius},
-        {width - radius, height - radius},
-        {radius, height - radius}
-    };
-    const float starts[4] = {180.f, 270.f, 0.f, 90.f};
-    std::size_t index = 0;
-    for (int corner = 0; corner < 4; ++corner) {
-        for (int step = 0; step < segmentsPerCorner; ++step) {
-            const float angle = CC_DEGREES_TO_RADIANS(
-                starts[corner] + 90.f * step /
-                    static_cast<float>(segmentsPerCorner - 1)
-            );
-            vertices[index++] = cocos2d::CCPoint(
-                centers[corner].x + std::cos(angle) * radius,
-                centers[corner].y + std::sin(angle) * radius
-            );
-        }
-    }
-
-    node->drawPolygon(
-        vertices.data(),
-        static_cast<unsigned int>(vertices.size()),
-        fill,
-        0.85f,
-        ccc4f(0.79f, 0.91f, 1.0f, 0.34f)
-    );
-    node->drawSegment(
-        {radius + 5.f, height - 2.5f},
-        {width - radius - 5.f, height - 2.5f},
-        1.0f,
-        ccc4f(0.96f, 0.99f, 1.0f, 0.24f)
-    );
-    return node;
-}
 }
 
 namespace subbot::physics {
@@ -237,7 +186,117 @@ bool stepBackward(PlayLayer* layer) {
     return true;
 }
 
+
+bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
+               std::uint64_t targetSubstep) {
+    if (!layer || !layer->m_player1) return false;
+
+    auto& s = state();
+    const auto divisions = substepsPerPhysicsTick();
+    if (targetSubstep >= divisions) return false;
+
+    // Seeking advances the live level state; do not let macro playback inject
+    // inputs or let a recording capture the accelerated search pass.
+    if (s.recording) subbot::stopRecording();
+    s.playing = false;
+
+    const bool wasEnabled = s.stepperEnabled;
+    s.stepperEnabled = true;
+    s.stepperPaused = true;
+    if (!wasEnabled) beginBackstepHistory(layer);
+
+    clearAdvanceQueue();
+    pausedTouchInputs.clear();
+    layer->m_queuedButtons.clear();
+    reset();
+
+    auto isAfter = [](std::uint64_t aTick, std::uint64_t aSub,
+                      std::uint64_t bTick, std::uint64_t bSub) {
+        return aTick > bTick || (aTick == bTick && aSub > bSub);
+    };
+
+    if (isAfter(s.timelineTick, s.stepperSubstepIndex,
+                targetTick, targetSubstep)) {
+        // Backward seeks use genuine checkpoints. History is deliberately
+        // bounded; never fake a state by moving only the displayed cursor.
+        std::size_t restored = 0;
+        while (isAfter(s.timelineTick, s.stepperSubstepIndex,
+                       targetTick, targetSubstep) &&
+               restored < kMaxBackstepSnapshots &&
+               stepBackward(layer)) {
+            ++restored;
+        }
+        s.seekActive = false;
+        s.seekInterrupted = false;
+        s.playing = false;
+        s.recording = false;
+        return s.timelineTick == targetTick &&
+            s.stepperSubstepIndex == targetSubstep;
+    }
+
+    if (s.timelineTick == targetTick &&
+        s.stepperSubstepIndex == targetSubstep) {
+        s.seekActive = false;
+        return true;
+    }
+
+    s.seekTargetTick = targetTick;
+    s.seekTargetSubstep = targetSubstep;
+    s.seekInterrupted = false;
+    s.seekActive = true;
+    return true;
+}
+
+void cancelSeek() {
+    auto& s = state();
+    s.seekActive = false;
+    s.seekInterrupted = false;
+    clearAdvanceQueue();
+    pausedTouchInputs.clear();
+    reset();
+    s.stepperPaused = true;
+}
+
+std::uint32_t seekBatchCount(Runtime const& s, std::uint32_t budget) {
+    if (!s.seekActive || budget == 0) return 0;
+    const auto divisions = std::max<std::uint64_t>(1, substepsPerPhysicsTick());
+    const auto currentTick = s.timelineTick;
+    const auto currentSub = std::min(s.stepperSubstepIndex, divisions);
+    const auto targetTick = s.seekTargetTick;
+    const auto targetSub = s.seekTargetSubstep;
+
+    if (currentTick > targetTick ||
+        (currentTick == targetTick && currentSub >= targetSub)) {
+        return 0;
+    }
+
+    std::uint64_t remaining = 0;
+    if (currentTick == targetTick) {
+        remaining = targetSub - currentSub;
+    } else {
+        const auto tickDistance = targetTick - currentTick;
+        remaining = divisions - currentSub;
+        if (tickDistance > 1) {
+            const auto fullTicks = tickDistance - 1;
+            if (fullTicks > static_cast<std::uint64_t>(budget) / divisions)
+                return budget;
+            const auto fullSteps = fullTicks * divisions;
+            if (remaining > static_cast<std::uint64_t>(budget) - fullSteps)
+                return budget;
+            remaining += fullSteps;
+        }
+        if (targetSub > static_cast<std::uint64_t>(budget) -
+                std::min<std::uint64_t>(remaining, budget))
+            return budget;
+        remaining += targetSub;
+    }
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(remaining, budget));
+}
+
+
 void reset() {
+    state().seekActive = false;
+    state().seekInterrupted = false;
     stepQueue.clear();
     subbot::clearAdvanceQueue();
     inputVector.clear();
@@ -575,7 +634,7 @@ class $modify(SubbotMenuLayer, MenuLayer) {
     }
 
     void onSubbotButton(CCObject*) {
-        if (auto* panel = SubbotPanel::create()) panel->show();
+        subbot::ui::open();
     }
 };
 
@@ -589,6 +648,18 @@ class $modify(SubbotScheduler, CCScheduler) {
 
         auto* playLayer = PlayLayer::get();
         if (s.stepperEnabled && s.stepperPaused) {
+            if (s.seekActive) {
+                if (!playLayer || !playLayer->m_player1 ||
+                    playLayer->m_levelEndAnimationStarted) {
+                    s.seekActive = false;
+                    s.seekInterrupted = true;
+                    subbot::clearAdvanceQueue();
+                    pausedTouchInputs.clear();
+                } else {
+                    playLayer->m_queuedButtons.clear();
+                    pausedTouchInputs.clear();
+                }
+            }
             // Mobile input is initially stored in m_queuedButtons; with a
             // paused scheduler it never reaches handleButton/processCommands.
             // Capture the real GD command queue before the paused-frame clear.
@@ -635,6 +706,19 @@ class $modify(SubbotScheduler, CCScheduler) {
             }
         }
 
+        // Queue at most one full scheduler drain (one normal pass + 96
+        // zero-delta passes). Every seek step goes through GD's normal
+        // PlayLayer/player/collision/trigger pipeline.
+        if (s.seekActive && playLayer && playLayer->m_player1) {
+            const auto alreadyQueued = static_cast<std::uint32_t>(
+                std::min<std::size_t>(s.advanceQueue.size(), 97)
+            );
+            const auto room = 97u - alreadyQueued;
+            const auto batch = seekBatchCount(s, room);
+            for (std::uint32_t i = 0; i < batch; ++i)
+                subbot::queueAdvance(subbot::StepAdvance::Substep);
+        }
+
         // The native scheduler gets one real-time update. Additional held
         // advances run through bounded zero-delta passes: each consumes one
         // manual physics step without advancing menus, particles or timers.
@@ -644,7 +728,27 @@ class $modify(SubbotScheduler, CCScheduler) {
                  extra < 96 && !s.advanceQueue.empty();
                  ++extra) {
                 CCScheduler::update(0.0f);
+                if (s.seekActive) {
+                    auto* activeLayer = PlayLayer::get();
+                    if (!activeLayer || activeLayer != playLayer ||
+                        !activeLayer->m_player1 ||
+                        activeLayer->m_levelEndAnimationStarted) {
+                        s.seekActive = false;
+                        s.seekInterrupted = true;
+                        subbot::clearAdvanceQueue();
+                        pausedTouchInputs.clear();
+                        break;
+                    }
+                }
             }
+        }
+        if (s.seekActive &&
+            (s.timelineTick > s.seekTargetTick ||
+             (s.timelineTick == s.seekTargetTick &&
+              s.stepperSubstepIndex >= s.seekTargetSubstep))) {
+            s.seekActive = false;
+            s.seekInterrupted = false;
+            subbot::clearAdvanceQueue();
         }
     }
 };
@@ -1053,86 +1157,17 @@ class $modify(SubbotPlayerObject, PlayerObject) {
 };
 
 class $modify(SubbotPlayLayer, PlayLayer) {
-    void onSubbotButton(CCObject*) {
-        if (auto* panel = SubbotPanel::create()) panel->show();
-    }
-
-    void onHudSubstep(CCObject*) {
-        auto& s = subbot::state();
-        if (!s.stepperEnabled) {
-            s.stepperEnabled = true;
-            subbot::physics::beginBackstepHistory(PlayLayer::get());
-        }
-        s.stepperPaused = true;
-        subbot::queueAdvance(subbot::StepAdvance::Substep);
-    }
-
-    void onHudFrame(CCObject*) {
-        auto& s = subbot::state();
-        if (!s.stepperEnabled) {
-            s.stepperEnabled = true;
-            s.stepperPaused = true;
-            subbot::physics::beginBackstepHistory(PlayLayer::get());
-        }
-        s.stepperPaused = true;
-        subbot::queueAdvance(subbot::StepAdvance::Frame);
-    }
-
-    void onHudBack(CCObject*) {
-        // Hold-repeat can call this continuously; do not open an alert on
-        // every repeat when there is no history to restore.
-        (void)subbot::physics::stepBackward(PlayLayer::get());
-    }
-
-    void onHudHitboxes(CCObject*) {
-        auto& s = subbot::state();
-        s.hitboxesEnabled = !s.hitboxesEnabled;
-        if (!s.hitboxesEnabled) s.hitboxTrailEnabled = false;
-        subbot::saveSettings();
-    }
-
-    void onHudToggle(CCObject*) {
-        auto& s = subbot::state();
-        s.stepperEnabled = !s.stepperEnabled;
-        s.stepperPaused = s.stepperEnabled;
-        subbot::clearAdvanceQueue();
-        s.stepperSubstepIndex = 0;
-        if (s.stepperEnabled)
-            subbot::physics::beginBackstepHistory(PlayLayer::get());
-        else
-            subbot::physics::clearBackstepHistory();
-    }
-
-    void onHudTrajectory(CCObject*) {
-        auto& s = subbot::state();
-        s.trajectoryEnabled = !s.trajectoryEnabled;
-        if (!s.trajectoryEnabled) {
-            s.trail.clear();
-            s.prediction.clear();
-            s.hasPreviousTrajectorySample = false;
-        }
-        subbot::saveSettings();
-    }
-
-    void onHudCBF(CCObject*) {
-        auto& s = subbot::state();
-        s.cbfEnabled = !s.cbfEnabled;
-        this->m_queuedButtons.clear();
-        if (s.cbfEnabled) {
-            this->m_clickBetweenSteps = false;
-            this->m_clickOnSteps = false;
-        }
-        subbot::physics::reset();
-        subbot::saveSettings();
-    }
-
     bool init(GJGameLevel* level, bool dontCreateObjects) {
+        g_hitboxes.destroy();
+        subbot::trajectory::simulator().shutdown();
+        g_trajectoryRenderer.reset();
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
         subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
         s.timelineTick = 0;
         s.stepperSubstepIndex = 0;
+        s.seekActive = false;
         s.activePhysicsTick = 0;
         s.activeFraction = 0.0;
         s.trail.clear();
@@ -1150,94 +1185,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             this->m_clickOnSteps = false;
         }
 
-        // Native Cocos version of Silicate's glass dock. Six large controls
-        // wrap on portrait displays and stay in one row on landscape screens.
-        const auto win = CCDirector::sharedDirector()->getWinSize();
-        const float sx = std::clamp(win.width / 780.f, 0.80f, 1.05f);
-        const bool compact = win.width < 660.f || win.width < win.height * 1.20f;
-        const int columns = compact ? 3 : 6;
-        const int rows = compact ? 2 : 1;
-        const float buttonWidth = (compact ? 78.f : 84.f) * sx;
-        const float buttonHeight = 42.f * sx;
-        const float gap = 7.f * sx;
-        const float margin = 9.f * sx;
-        const float rowWidth = columns * buttonWidth + (columns - 1) * gap;
-        const float dockWidth = rowWidth + margin * 2.f;
-        const float dockHeight = rows * buttonHeight + (rows - 1) * gap + margin * 2.f;
-        const float dockTop = win.height - 7.f * sx;
-
-        auto* dock = makeHudGlassSurface(
-            dockWidth, dockHeight,
-            ccc4f(0.035f, 0.065f, 0.105f, 0.78f)
-        );
-        if (dock) {
-            dock->setID("subbot-hud-glass-dock");
-            dock->setPosition({win.width * 0.5f, dockTop - dockHeight * 0.5f});
-            this->addChild(dock, 9998);
-        }
-
-        auto* hudMenu = CCMenu::create();
-        if (hudMenu) {
-            hudMenu->setPosition({0.f, 0.f});
-            hudMenu->setID("subbot-hud-menu");
-            auto addHud = [&](int index, const char* text,
-                              SEL_MenuHandler callback,
-                              bool repeatOnHold,
-                              cocos2d::ccColor4F fill) {
-                auto* glass = makeHudGlassSurface(buttonWidth, buttonHeight, fill);
-                if (!glass) return;
-
-                auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
-                if (!label) return;
-                label->setColor(ccc3(236, 246, 255));
-                const float fit = (buttonWidth * 0.84f) /
-                    std::max(1.f, label->getContentSize().width);
-                label->setScale(std::min(0.43f * sx, fit));
-                label->setPosition({buttonWidth * 0.5f, buttonHeight * 0.5f});
-                glass->addChild(label, 4);
-
-                CCMenuItemSpriteExtra* item = repeatOnHold
-                    ? static_cast<CCMenuItemSpriteExtra*>(
-                        HoldRepeatMenuItem::create(glass, this, callback)
-                    )
-                    : CCMenuItemSpriteExtra::create(glass, this, callback);
-                if (!item) return;
-
-                const int row = index / columns;
-                const int column = index % columns;
-                const float x = win.width * 0.5f - rowWidth * 0.5f +
-                    buttonWidth * 0.5f + column * (buttonWidth + gap);
-                const float y = dockTop - margin - buttonHeight * 0.5f -
-                    row * (buttonHeight + gap);
-                item->setPosition({x, y});
-                hudMenu->addChild(item);
-            };
-
-            addHud(0, "MENU",
-                menu_selector(SubbotPlayLayer::onSubbotButton), false,
-                ccc4f(0.13f, 0.22f, 0.34f, 0.95f));
-            addHud(1, "BACK",
-                menu_selector(SubbotPlayLayer::onHudBack), true,
-                ccc4f(0.21f, 0.17f, 0.30f, 0.95f));
-            addHud(2, "SUBSTEP",
-                menu_selector(SubbotPlayLayer::onHudSubstep), true,
-                ccc4f(0.08f, 0.27f, 0.42f, 0.96f));
-            addHud(3, "FRAME",
-                menu_selector(SubbotPlayLayer::onHudFrame), true,
-                ccc4f(0.08f, 0.30f, 0.38f, 0.96f));
-            addHud(4, "STEP",
-                menu_selector(SubbotPlayLayer::onHudToggle), false,
-                s.stepperEnabled
-                    ? ccc4f(0.10f, 0.38f, 0.28f, 0.96f)
-                    : ccc4f(0.14f, 0.24f, 0.33f, 0.96f));
-            addHud(5, "HITBOX",
-                menu_selector(SubbotPlayLayer::onHudHitboxes), false,
-                s.hitboxesEnabled
-                    ? ccc4f(0.25f, 0.22f, 0.43f, 0.96f)
-                    : ccc4f(0.14f, 0.21f, 0.30f, 0.96f));
-            this->addChild(hudMenu, 10000);
-        }
-                if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
+        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         return true;
     }
 
@@ -1247,6 +1195,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
         s.stepperSubstepIndex = 0;
+        s.seekActive = false;
         subbot::clearAdvanceQueue();
         if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         s.activePhysicsTick = 0;
@@ -1255,9 +1204,15 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.prediction.clear();
         s.hasPreviousTrajectorySample = false;
         s.playbackIndex = 0;
-        if (g_trajectoryRenderer) g_trajectoryRenderer->clear();
-        g_hitboxes.clearTrail();
-        subbot::trajectory::simulator().invalidate();
+        g_hitboxes.destroy();
+        g_hitboxes.init(this);
+        g_trajectoryRenderer.reset(
+            subbot::trajectory::Renderer::create(this)
+        );
+        if (s.trajectoryEnabled)
+            subbot::trajectory::simulator().resetAttempt(this);
+        else
+            subbot::trajectory::simulator().shutdown();
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -1269,6 +1224,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
     }
 
     void onExit() {
+        subbot::physics::cancelSeek();
         g_hitboxes.destroy();
         subbot::trajectory::simulator().shutdown();
         g_trajectoryRenderer.reset();
@@ -1280,6 +1236,9 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         auto& s = subbot::state();
         g_hitboxes.attach(this);
         g_hitboxes.saveToTrail(this, dt);
+        // Explicitly rebuild the overlay every level update. The DrawNodes are
+        // attached directly to m_objectLayer and share object-space geometry.
+        g_hitboxes.draw(this);
 
         if (!m_player1) {
             s.trail.clear();
@@ -1311,6 +1270,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             );
         }
         if (!g_trajectoryRenderer) return;
+        g_trajectoryRenderer->attach(this);
         g_trajectoryRenderer->setVisible(true);
 
         // Trail uses live player positions. Predictions are independently
@@ -1354,6 +1314,24 @@ class $modify(SubbotPlayLayer, PlayLayer) {
     }
 };
 
+class $modify(SubbotLevelEditorLayer, LevelEditorLayer) {
+    bool init(GJGameLevel* level, bool noUI) {
+        subbot::physics::cancelSeek();
+        g_hitboxes.destroy();
+        subbot::trajectory::simulator().shutdown();
+        g_trajectoryRenderer.reset();
+        return LevelEditorLayer::init(level, noUI);
+    }
+
+    void onExit() {
+        subbot::physics::cancelSeek();
+        g_hitboxes.destroy();
+        subbot::trajectory::simulator().shutdown();
+        g_trajectoryRenderer.reset();
+        LevelEditorLayer::onExit();
+    }
+};
+
 class $modify(SubbotTrajectoryEnhancedGameObject, EnhancedGameObject) {
     void activatedByPlayer(PlayerObject* player) {
         auto& simulation = subbot::trajectory::simulator();
@@ -1367,6 +1345,7 @@ class $modify(SubbotTrajectoryEnhancedGameObject, EnhancedGameObject) {
 
 $on_mod(Loaded) {
     subbot::loadSettings();
+    subbot::ui::initialize();
     subbot::physics::reset();
     log::info("Subbot1 2.2091 Android physics pipeline loaded.");
 }

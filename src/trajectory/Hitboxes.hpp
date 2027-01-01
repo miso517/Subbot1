@@ -8,9 +8,10 @@
 
 namespace subbot::trajectory {
 
-// Silicate-style hitbox overlay. It is deliberately independent of the
-// trajectory renderer: this container is attached to PlayLayer and redraws
-// from visit(), so hitboxes remain visible even when prediction is disabled.
+// Silicate-inspired hitbox overlay. It is independent of trajectory
+// prediction and uses persistent DrawNodes attached to m_objectLayer.
+// PlayLayer::update explicitly rebuilds it every frame, even when prediction
+// is disabled.
 class Hitboxes final {
 public:
     Hitboxes() = default;
@@ -20,6 +21,7 @@ public:
     Hitboxes& operator=(Hitboxes const&) = delete;
 
     void init(GJBaseGameLayer* layer);
+    // Reattaches the persistent draw nodes if Geometry Dash reparents them.
     void attach(GJBaseGameLayer* layer);
     void saveToTrail(GJBaseGameLayer* layer, float dt);
     void clearTrail();
@@ -36,17 +38,14 @@ private:
         bool hasRotated = false;
     };
 
-    class Container;
     class DrawNode;
 
     static constexpr std::size_t kTrailLimit = 360;
 
-    void syncToObjectLayer();
     void drawPlayer(PlayerObject* player, bool player2);
     void drawObjects(GJBaseGameLayer* layer);
     void drawTrail(GJBaseGameLayer* layer);
 
-    Container* m_container = nullptr;
     DrawNode* m_drawNode = nullptr;
     DrawNode* m_trailNode = nullptr;
     GJBaseGameLayer* m_gameLayer = nullptr;

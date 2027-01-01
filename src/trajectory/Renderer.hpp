@@ -22,6 +22,7 @@ public:
     Renderer(Renderer const&) = delete;
     Renderer& operator=(Renderer const&) = delete;
 
+    void attach(PlayLayer* layer);
     void clear();
     void setVisible(bool visible);
     void draw(std::vector<Path> const& paths, float minDist);

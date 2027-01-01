@@ -92,8 +92,10 @@ PlayerObject* Simulator::createFakePlayer(PlayLayer* layer, int index) {
 
 bool Simulator::init(PlayLayer* layer) {
     if (!layer) return false;
-    if (m_initialized && m_layer == layer &&
-        m_fakePlayers[0] && m_fakePlayers[1]) {
+    if (m_initialized && m_layer == layer && layer->m_objectLayer &&
+        m_fakePlayers[0] && m_fakePlayers[1] &&
+        m_fakePlayers[0]->getParent() == layer->m_objectLayer &&
+        m_fakePlayers[1]->getParent() == layer->m_objectLayer) {
         return true;
     }
 
@@ -135,6 +137,11 @@ void Simulator::invalidate() {
     m_lastSignature = 0;
     m_lastComputeTime = 0.0;
     m_paths.clear();
+}
+
+void Simulator::resetAttempt(PlayLayer* layer) {
+    shutdown();
+    if (layer) init(layer);
 }
 
 bool Simulator::isFakePlayer(PlayerObject* player) const {
@@ -464,7 +471,17 @@ void Simulator::update(PlayLayer* layer) {
         m_paths.clear();
         return;
     }
-    if (!m_initialized || m_layer != layer) {
+    if (!layer->m_objectLayer) {
+        shutdown();
+        return;
+    }
+    const bool fakePlayersDetached =
+        m_initialized && (
+            !m_fakePlayers[0] || !m_fakePlayers[1] ||
+            m_fakePlayers[0]->getParent() != layer->m_objectLayer ||
+            m_fakePlayers[1]->getParent() != layer->m_objectLayer
+        );
+    if (!m_initialized || m_layer != layer || fakePlayersDetached) {
         if (!init(layer)) return;
     }
 
