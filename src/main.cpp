@@ -577,6 +577,10 @@ class $modify(SubbotPlayerObject, PlayerObject) {
 };
 
 class $modify(SubbotPlayLayer, PlayLayer) {
+    void onSubbotButton(CCObject*) {
+        if (auto* panel = SubbotPanel::create()) panel->show();
+    }
+
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
@@ -590,6 +594,26 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         if (s.cbfEnabled) {
             this->m_clickBetweenSteps = false;
             this->m_clickOnSteps = false;
+        }
+
+        // A dedicated, compact in-level button keeps the panel reachable on
+        // touch devices without relying on keyboard shortcuts.
+        const auto win = CCDirector::sharedDirector()->getWinSize();
+        auto* hudMenu = CCMenu::create();
+        auto* hudLabel = CCLabelBMFont::create("SB", "bigFont.fnt");
+        if (hudMenu && hudLabel) {
+            hudMenu->setPosition({0.f, 0.f});
+            hudMenu->setID("subbot-hud-menu");
+            hudLabel->setScale(0.55f);
+            auto* hudButton = CCMenuItemSpriteExtra::create(
+                hudLabel, this, menu_selector(SubbotPlayLayer::onSubbotButton)
+            );
+            if (hudButton) {
+                hudButton->setID("open-subbot-panel");
+                hudButton->setPosition({win.width - 34.f, win.height - 82.f});
+                hudMenu->addChild(hudButton);
+                this->addChild(hudMenu, 10000);
+            }
         }
         return true;
     }
