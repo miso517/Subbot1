@@ -716,6 +716,17 @@ class $modify(SubbotScheduler, CCScheduler) {
                  extra < 96 && !s.advanceQueue.empty();
                  ++extra) {
                 CCScheduler::update(0.0f);
+                if (s.seekActive) {
+                    auto* activeLayer = PlayLayer::get();
+                    if (!activeLayer || activeLayer != playLayer ||
+                        !activeLayer->m_player1 ||
+                        activeLayer->m_levelEndAnimationStarted) {
+                        s.seekActive = false;
+                        subbot::clearAdvanceQueue();
+                        pausedTouchInputs.clear();
+                        break;
+                    }
+                }
             }
         }
         if (s.seekActive &&
