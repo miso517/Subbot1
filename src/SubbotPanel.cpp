@@ -148,6 +148,7 @@ bool SubbotPanel::init(float width, float height) {
     m_mainLayer->addChild(m_statusLabel, 10);
 
     // Three compact pages keep controls readable on phone screens.
+    const float buttonHeight = std::clamp(height * (compact ? 0.060f : 0.078f), 22.f, 40.f);
     const float tabY = height * 0.585f;
     const float tabW = width * 0.27f;
     auto* tabMenu = CCMenu::create();
@@ -289,16 +290,14 @@ void SubbotPanel::refreshStatus() {
     const std::string stepper = !s.stepperEnabled ? "OFF" :
         (s.stepperPaused ? "PAUSED" : "RUNNING");
     const auto subdivisions = subbot::substepsPerPhysicsTick();
-    const auto actualRate = static_cast<std::uint64_t>(240) * subdivisions;
     const auto status = fmt::format(
         "{}  |  CBF {}  |  TRAJ {}  |  STEP {}\n"
         "EVENTS {}  |  TICK {}  |  SUB {} / {}\n"
-        "REQUEST {}  |  EXEC {}  |  {}",
+        "SUB-FPS {}  |  64-BIT RANGE",
         mode, s.cbfEnabled ? "ON" : "OFF",
         s.trajectoryEnabled ? "ON" : "OFF", stepper,
         s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
-        subdivisions, s.requestedSubFps, actualRate,
-        s.rateCapped ? "CAPPED FOR MOBILE" : "SLC V3"
+        subdivisions, s.requestedSubFps
     );
     m_statusLabel->setString(status.c_str());
 }
