@@ -53,6 +53,7 @@ struct Runtime {
 
     std::uint64_t recordStartStep = 0;
     std::uint64_t playbackStartStep = 0;
+    std::uint64_t physicsTick = 0;
     std::size_t playbackIndex = 0;
 
     std::uint64_t activePhysicsTick = 0;
@@ -135,8 +136,8 @@ inline void loadSettings() {
         }
 
         MacroEvent event{};
-        unsigned player2 = 0;
-        unsigned down = 0;
+        std::uint64_t player2 = 0;
+        std::uint64_t down = 0;
         bool valid = false;
 
         // Backward-compatible reader for the previous four-column format:
@@ -151,8 +152,8 @@ inline void loadSettings() {
                 parseUnsigned(fields[3], downValue);
             if (valid && buttonValue <= 3) {
                 event.button = static_cast<int>(buttonValue);
-                player2 = static_cast<unsigned>(p2Value);
-                down = static_cast<unsigned>(downValue);
+                player2 = p2Value;
+                down = downValue;
                 event.fraction = 0.0;
             } else valid = false;
         } else if (fieldCount == 5) {
@@ -169,8 +170,8 @@ inline void loadSettings() {
             if (valid && buttonValue <= 3 && event.fraction >= 0.0 &&
                 event.fraction <= 1.0) {
                 event.button = static_cast<int>(buttonValue);
-                player2 = static_cast<unsigned>(p2Value);
-                down = static_cast<unsigned>(downValue);
+                player2 = p2Value;
+                down = downValue;
             } else valid = false;
         }
 
@@ -213,7 +214,7 @@ inline void saveMacro() {
 inline void startRecording(std::uint64_t currentStep) {
     auto& s = state();
     s.macro.clear();
-    s.recordStartStep = currentStep;
+    s.recordStartStep = s.physicsTick;
     s.recording = true;
     s.playing = false;
     s.playbackIndex = 0;
@@ -229,7 +230,7 @@ inline void startPlayback(std::uint64_t currentStep) {
     auto& s = state();
     s.recording = false;
     if (s.macro.empty()) loadSettings();
-    s.playbackStartStep = currentStep;
+    s.playbackStartStep = s.physicsTick;
     s.playbackIndex = 0;
     s.playing = !s.macro.empty();
 }
