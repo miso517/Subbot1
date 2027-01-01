@@ -266,7 +266,7 @@ void SubbotPanel::onStop(CCObject*) {
         std::string path, error;
         if (subbot::slc::saveV3ToModFolder(
                 s.macro, subbot::substepsPerPhysicsTick(), &path, &error)) {
-            Notification::create("Saved Subbot1.slc", NotificationIcon::Success)->show();
+            log::info("Saved Subbot1.slc to {}", path);
         } else {
             log::error("Unable to save SLC replay: {}", error);
         }
