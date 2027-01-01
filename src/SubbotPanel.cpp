@@ -357,7 +357,7 @@ bool SubbotPanel::init(float width, float height) {
     addTextButton(m_pages[3], "> PHYSICS TICK", leftX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onStepTick), true);
     addTextButton(m_pages[3], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onBackstep));
+        menu_selector(SubbotPanel::onBackstep), true);
 
     // TOOLS tab.
     addTextButton(m_pages[4], "CURSOR -", leftX, buttonY1, buttonWidth, buttonHeight,
