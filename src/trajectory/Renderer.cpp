@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include "../Runtime.hpp"
 
 #include <array>
 #include <algorithm>
@@ -362,8 +363,9 @@ void Renderer::drawHitboxTrail(float zoom) {
                 sample.inner, {0.f, 0.f, 0.f, 0.f}, width * 0.72f, inner
             );
             if (sample.hasOriented) {
+                auto oriented = sample.oriented;
                 m_node->drawPolygon(
-                    sample.oriented.data(), 4,
+                    oriented.data(), 4,
                     {0.f, 0.f, 0.f, 0.f}, width * 0.72f, outer
                 );
             }
