@@ -10,7 +10,7 @@ An Android Geometry Dash macro bot and precision-physics toolkit for **Geometry 
 - **True substep stepper** – advance one configured subdivision, one 240 Hz physics tick, or one rendered frame.
 - **Checkpoint backstep** – restore a previous native 2.2091 checkpoint, including the game-state data saved by Geometry Dash. The in-memory history is bounded to 120 snapshots for mobile memory safety.
 - **SLC3 replay export** – writes standard Silicate `.slc` V3 action atoms so other SLC3-compatible bots can read the macro. Recording stop auto-saves to the mod save folder; the panel also has a Save .SLC control.
-- **Mobile trajectory display** – cyan recent-position trail plus an amber short-horizon kinematic estimate, drawn in the player’s transformed object layer.
+- **Mobile trajectory renderer** – Silicate-derived path and outline renderer, with configurable prediction length/width and optional cyan trail. The prediction itself is currently kinematic, not collision-simulated.
 - **Adaptive touch UI** – dark grouped controls with layout and button sizing adjusted for narrow and landscape Android screens. Substep, frame, backstep, and stepper toggle controls remain on the in-level HUD.
 
 ## Important runtime limits
@@ -19,7 +19,7 @@ The stored Sub-FPS value is not clamped to 32 or 4096: the full unsigned 64-bit 
 
 The stepper's `STEP SUB` advances one subdivision of the current 240 Hz physics tick. `STEP TICK` advances one full 240 Hz physics tick, while `STEP FRAME` advances one rendered update. Backstep restores a real `CheckpointObject` created by Geometry Dash; history is limited to the most recent 120 saved states, and a state is only added when the stepper is enabled. A checkpoint may not reproduce every external mod's private state.
 
-The amber trajectory remains a local kinematic estimate based on recent player motion. It is not yet Silicate's full collision-, trigger-, and game-mode-aware forward simulator; it does not guarantee a safe path. The cyan trail remains visible while the stepper is paused. Paused gameplay taps are replayed directly onto the selected PlayerObject at the next manual physics boundary; DOWN and UP edges are kept on separate manual advances so a jump is not cancelled before physics runs.
+The amber trajectory remains a local kinematic estimate based on recent player motion. It is not yet Silicate's full collision-, trigger-, and game-mode-aware forward simulator; it does not guarantee a safe path. The cyan trail remains visible while the stepper is paused. While paused, Subbot1 captures Geometry Dash's queued touch-button commands before the paused scheduler would clear them, then dispatches one DOWN/UP edge through GD's normal `GJBaseGameLayer::handleButton` path before each manual advance. This is intended to make a tap followed by `STEP SUB` or `STEP FRAME` behave like Echo's stepper; it still requires in-game confirmation on Android.
 
 ## Install and build
 
