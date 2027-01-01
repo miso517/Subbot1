@@ -57,8 +57,13 @@ struct Runtime {
     // Manual advances are queued so rapid taps and hold-repeat never collapse
     // into a single pending flag before the next GD scheduler update.
     std::deque<StepAdvance> advanceQueue;
-    std::uint32_t holdRepeatRate = 30; // actions per second while held
+    std::uint32_t holdRepeatRate = 30; // base actions per second at 1x
+    std::uint32_t holdRepeatMultiplier = 1; // 1x, 2x, 4x, 8x, or 12x
     std::uint32_t holdRepeatDelayMs = 500;
+
+    // Number of consecutive manual substeps being processed in this render
+    // update. The player hook consumes the burst in distinct dt slices.
+    std::uint32_t manualSubstepBurst = 1;
 
     bool hitboxesEnabled = true;
     bool objectHitboxesEnabled = true;
@@ -108,16 +113,33 @@ inline void queueAdvance(StepAdvance advance) {
     s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
 }
 
-inline StepAdvance takeAdvance() {
+struct AdvanceBatch {
+    StepAdvance advance = StepAdvance::None;
+    std::uint32_t count = 0;
+};
+
+inline AdvanceBatch takeAdvanceBatch(std::uint32_t maxCount = 12) {
     auto& s = state();
     if (s.advanceQueue.empty()) {
         s.pendingAdvance = StepAdvance::None;
-        return StepAdvance::None;
+        return {};
     }
-    const auto result = s.advanceQueue.front();
-    s.advanceQueue.pop_front();
-    s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
-    return result;
+
+    AdvanceBatch batch{};
+    batch.advance = s.advanceQueue.front();
+    maxCount = std::clamp<std::uint32_t>(maxCount, 1, 12);
+    while (!s.advanceQueue.empty() && batch.count < maxCount &&
+           s.advanceQueue.front() == batch.advance) {
+        s.advanceQueue.pop_front();
+        ++batch.count;
+    }
+    s.pendingAdvance = s.advanceQueue.empty()
+        ? StepAdvance::None : s.advanceQueue.front();
+    return batch;
+}
+
+inline StepAdvance takeAdvance() {
+    return takeAdvanceBatch(1).advance;
 }
 
 inline constexpr std::uint64_t kBasePhysicsRate = 240;
@@ -163,6 +185,14 @@ inline void loadSettings() {
     s.holdRepeatRate = std::clamp<std::uint32_t>(
         mod->getSavedValue<std::uint32_t>("stepper-hold-rate", 30), 1, 240
     );
+    s.holdRepeatMultiplier = mod->getSavedValue<std::uint32_t>(
+        "stepper-hold-multiplier", 1
+    );
+    switch (s.holdRepeatMultiplier) {
+        case 1: case 2: case 4: case 8: case 12: break;
+        default: s.holdRepeatMultiplier = 1; break;
+    }
+    s.manualSubstepBurst = 1;
     s.holdRepeatDelayMs = std::clamp<std::uint32_t>(
         mod->getSavedValue<std::uint32_t>("stepper-hold-delay-ms", 500), 0, 2000
     );
@@ -254,6 +284,7 @@ inline void saveSettings() {
     mod->setSavedValue("trajectory-length", s.trajectoryLength);
     mod->setSavedValue("trajectory-width", s.trajectoryWidth);
     mod->setSavedValue("stepper-hold-rate", s.holdRepeatRate);
+    mod->setSavedValue("stepper-hold-multiplier", s.holdRepeatMultiplier);
     mod->setSavedValue("stepper-hold-delay-ms", s.holdRepeatDelayMs);
     mod->setSavedValue("hitboxes-enabled", s.hitboxesEnabled);
     mod->setSavedValue("object-hitboxes-enabled", s.objectHitboxesEnabled);
