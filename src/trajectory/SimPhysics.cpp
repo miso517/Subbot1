@@ -56,7 +56,7 @@ void flipGravity(PlayerObject* player, bool upsideDown) {
 
     // In single-control dual mode the second simulated player mirrors gravity.
     if (!simulator().isFakePlayer(player) || !layer ||
-        !layer->m_gameState.m_unkBool31 || !layer->m_gameState.m_isDualMode ||
+        layer->m_gameState.m_unkBool31 || !layer->m_gameState.m_isDualMode ||
         (layer->m_levelSettings && layer->m_levelSettings->m_twoPlayerMode)) {
         return;
     }
