@@ -51,6 +51,9 @@ struct Runtime {
     bool stepperPaused = true;
     StepAdvance pendingAdvance = StepAdvance::None;
 
+    // Monotonic queue-tick timeline independent of GD's command index.
+    // GD advances its command index in units that do not match one queue tick.
+    std::uint64_t timelineTick = 0;
     std::uint64_t recordStartStep = 0;
     std::uint64_t playbackStartStep = 0;
     std::size_t playbackIndex = 0;
