@@ -449,26 +449,6 @@ void buildStepQueue(
     }
 }
 
-void dispatchInputAtPhysicsBoundary(PlayLayer* layer, const TimedInput& input) {
-    if (!layer) return;
-
-    // handleButton() normally queues a PlayerButtonCommand for
-    // processCommands(). This function is called from inside PlayerObject's
-    // update loop, after processCommands() has already run for this rendered
-    // update. A queued command would therefore be discarded while paused.
-    // PlayerObject::pushButton/releaseButton update the real player's input
-    // state immediately, before the next physics segment is simulated.
-    auto* player = input.player2 ? layer->m_player2 : layer->m_player1;
-    if (!player) return;
-
-    const auto button = static_cast<PlayerButton>(input.button);
-    if (input.down) {
-        player->pushButton(button);
-    } else {
-        player->releaseButton(button);
-    }
-}
-
 Step popStepQueue() {
     auto& s = state();
     auto* layer = PlayLayer::get();
