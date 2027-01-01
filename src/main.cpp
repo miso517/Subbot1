@@ -89,16 +89,15 @@ void reset() {
     midStep = false;
 }
 
-void resetCollisionLog(PlayerObject* player) {
-    if (!player) return;
-    if (player->m_collisionLogTop) player->m_collisionLogTop->removeAllObjects();
-    if (player->m_collisionLogBottom) player->m_collisionLogBottom->removeAllObjects();
-    if (player->m_collisionLogLeft) player->m_collisionLogLeft->removeAllObjects();
-    if (player->m_collisionLogRight) player->m_collisionLogRight->removeAllObjects();
-    player->m_lastCollisionLeft = -1;
-    player->m_lastCollisionRight = -1;
-    player->m_lastCollisionBottom = -1;
-    player->m_lastCollisionTop = -1;
+void resetCollisionLog(PlayerObject& player) {
+    if (player.m_collisionLogTop) player.m_collisionLogTop->removeAllObjects();
+    if (player.m_collisionLogBottom) player.m_collisionLogBottom->removeAllObjects();
+    if (player.m_collisionLogLeft) player.m_collisionLogLeft->removeAllObjects();
+    if (player.m_collisionLogRight) player.m_collisionLogRight->removeAllObjects();
+    player.m_lastCollisionLeft = -1;
+    player.m_lastCollisionRight = -1;
+    player.m_lastCollisionBottom = -1;
+    player.m_lastCollisionTop = -1;
 }
 
 std::uint32_t calculateStepCount(double delta, float timewarp) {
@@ -376,7 +375,7 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         using namespace subbot::physics;
         auto& s = subbot::state();
         auto* layer = PlayLayer::get();
-        if (!layer || layer != this) {
+        if (!layer || static_cast<GJBaseGameLayer*>(layer) != static_cast<GJBaseGameLayer*>(this)) {
             return GJBaseGameLayer::getModifiedDelta(dt);
         }
 
@@ -419,7 +418,7 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto& s = subbot::state();
         auto* layer = PlayLayer::get();
-        if (layer == this && !s.cbfEnabled) {
+        if (layer && static_cast<GJBaseGameLayer*>(layer) == static_cast<GJBaseGameLayer*>(this) && !s.cbfEnabled) {
             s.activePhysicsTick = static_cast<std::uint64_t>(
                 std::max(0, this->m_currentStep));
             s.activeFraction = 0.0;
@@ -532,7 +531,7 @@ class $modify(SubbotPlayerObject, PlayerObject) {
                     else
                         layer->checkCollisions(this, stepDelta, true);
                     PlayerObject::updateRotation(substepDelta);
-                    resetCollisionLog(this);
+                    resetCollisionLog(*this);
                 }
             } else if (step.endStep) {
                 PlayerObject::update(stepDelta);
@@ -548,7 +547,7 @@ class $modify(SubbotPlayerObject, PlayerObject) {
                     else
                         layer->checkCollisions(p2, stepDelta, true);
                     p2->updateRotation(substepDelta);
-                    resetCollisionLog(p2);
+                    resetCollisionLog(*p2);
                 }
             } else if (step.endStep) {
                 p2->update(stepDelta);
