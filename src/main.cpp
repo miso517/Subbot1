@@ -185,6 +185,22 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
                 };
                 const double fraction =
                     (command.m_timestamp - tickStart) / physicsStepDelta;
+
+                // Record native CBF inputs at their actual timestamp-derived
+                // location. Recording them in handleButton() would capture the
+                // earlier touch-queue time and then record them a second time
+                // when this queue dispatches the command.
+                if (s.recording && tick >= s.recordStartStep &&
+                    s.macro.size() < kMaxMacroEvents) {
+                    s.macro.push_back({
+                        tick - s.recordStartStep,
+                        std::clamp(fraction, 0.0, 1.0),
+                        input.button,
+                        input.player2,
+                        input.down
+                    });
+                }
+
                 addBoundary(boundaries, fraction,
                     static_cast<std::uint64_t>(std::clamp(
                         std::ceil(std::clamp(fraction, 0.0, 1.0) * subdivisions),
@@ -431,7 +447,11 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
 
         auto& s = subbot::state();
-        if (!s.recording || s.injecting || s.macro.size() >= subbot::kMaxMacroEvents)
+        // With CBF enabled, native touches are recorded from the timestamped
+        // queue in buildStepQueue(). This hook is only the precise source for
+        // vanilla/non-CBF inputs; replay dispatch is excluded by injecting.
+        if (!s.recording || s.injecting || s.cbfEnabled ||
+            s.macro.size() >= subbot::kMaxMacroEvents)
             return;
 
         const auto tick = s.activePhysicsTick >= s.recordStartStep
