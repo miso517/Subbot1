@@ -473,16 +473,17 @@ Step popStepQueue() {
     auto& s = state();
     auto* layer = PlayLayer::get();
 
-    // Apply each input at the physics boundary, immediately before the next
-    // player update. Do not route it through handleButton(): that API queues
-    // commands for the next processCommands() pass, which does not happen
-    // until after this manual step has finished.
+    // Apply CBF/macro input at its exact physics boundary using GD's own
+    // handler. All injected events bypass our paused-touch capture hook;
+    // otherwise native taps are accidentally captured a second time.
     if (layer && !pendingInputs.empty()) {
         s.activePhysicsTick = pendingTick;
         s.activeFraction = pendingFraction;
         s.activeSubstep = pendingSubstep;
         for (const auto& input : pendingInputs) {
-            dispatchInputAtPhysicsBoundary(layer, input);
+            s.injecting = true;
+            layer->handleButton(input.down, input.button, !input.player2);
+            s.injecting = false;
         }
     }
     pendingInputs.clear();
@@ -556,9 +557,11 @@ class $modify(SubbotScheduler, CCScheduler) {
                 const auto input = pausedTouchInputs.front();
                 pausedTouchInputs.erase(pausedTouchInputs.begin());
                 s.injecting = true;
-                // Queue through the bound GD base-layer input method. Geode's
-                // Android bindings expose handleButton on GJBaseGameLayer;
-                // Echo's PlayLayer wrapper is not part of this target API.
+                // Echo advances by applying PlayLayer's jump action before
+                // the scheduler tick. On Android, the bound equivalent is
+                // GJBaseGameLayer::handleButton(bool, button, isPlayer1).
+                // Use the game's real handler (button 1 = Jump), not a direct
+                // PlayerObject state toggle, so jump events and counters fire.
                 static_cast<GJBaseGameLayer*>(playLayer)->handleButton(
                     input.down, input.button, !input.player2
                 );
