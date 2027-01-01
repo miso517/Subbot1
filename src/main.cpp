@@ -317,21 +317,22 @@ Step popStepQueue() {
     pendingSubstep = result.substep;
     s.activeSubstep = result.substep;
     s.displayedCursor.frame = result.tick;
-    s.displayedCursor.substep = result.substep;
+    const auto substepCount = static_cast<std::uint64_t>(substepsPerPhysicsTick());
+    s.displayedCursor.substep = result.substep > 0
+        ? std::min(result.substep, substepCount) - 1
+        : 0;
     ++s.executedSubsteps;
     return result;
 }
 
 void updateCursorForTicks(Runtime& s, std::uint32_t ticks) {
     if (ticks == 0) return;
-    s.displayedCursor.frame = s.renderedFrames;
-    const auto n = static_cast<std::uint64_t>(substepsPerPhysicsTick());
-    const auto increment = static_cast<std::uint64_t>(ticks) * n;
-    if (increment <= std::numeric_limits<std::uint64_t>::max() -
-                     s.displayedCursor.substep) {
-        s.displayedCursor.substep += increment;
-    } else {
-        s.displayedCursor.substep = std::numeric_limits<std::uint64_t>::max();
+    if (auto* layer = PlayLayer::get()) {
+        // Cursor coordinates are physics ticks plus a zero-based subdivision
+        // within that tick. popStepQueue() advances the substep during update.
+        s.displayedCursor.frame = static_cast<std::uint64_t>(
+            std::max(0, layer->m_currentStep));
+        s.displayedCursor.substep = 0;
     }
 }
 
