@@ -755,6 +755,14 @@ class $modify(SubbotPlayerObject, PlayerObject) {
         PlayerObject::removePendingCheckpoint();
     }
 
+    void tryPlaceCheckpoint() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            m_shouldTryPlacingCheckpoint = false;
+            return;
+        }
+        PlayerObject::tryPlaceCheckpoint();
+    }
+
     void ringJump(RingObject* ring, bool skipCheck) {
         if (subbot::trajectory::simulator().isFakePlayer(this)) {
             subbot::trajectory::simphys::ringJump(this, ring);
