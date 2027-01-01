@@ -278,9 +278,9 @@ void Simulator::simulatePath(
     PlayerObject* otherReal = playerIndex == 0 ? layer->m_player2 : layer->m_player1;
     PlayerObject* otherFake = m_fakePlayers[playerIndex == 0 ? 1 : 0];
 
-    const bool syncBoth = layer->m_gameState.m_isDualMode &&
-        layer->m_levelSettings && !layer->m_levelSettings->m_twoPlayerMode &&
-        otherReal && otherFake;
+    const bool syncBoth = playerIndex == 0 &&
+        layer->m_gameState.m_isDualMode && layer->m_levelSettings &&
+        !layer->m_levelSettings->m_twoPlayerMode && otherReal && otherFake;
     if (syncBoth) copyPlayerState(otherFake, otherReal);
 
     m_dead = {false, false};
@@ -294,6 +294,13 @@ void Simulator::simulatePath(
         static_cast<float>(subbot::state().trajectoryWidth /
             std::max(0.1f, layer->m_gameState.m_cameraZoom))
     );
+
+    Path secondaryPath{};
+    if (syncBoth) {
+        secondaryPath.mode = mode;
+        secondaryPath.player2 = true;
+        secondaryPath.width = path.width;
+    }
 
     const bool isPlatformer = layer->m_levelSettings &&
         layer->m_levelSettings->m_platformerMode;
@@ -325,6 +332,19 @@ void Simulator::simulatePath(
             0.88f
         );
     }
+    if (syncBoth) {
+        secondaryPath.color = ccc4f(
+            1.0f - path.color.r,
+            1.0f - path.color.g,
+            1.0f - path.color.b,
+            path.color.a
+        );
+    }
+
+    secondaryPath.points.reserve(
+        syncBoth ? static_cast<std::size_t>(initialIterations) + 1 : 0
+    );
+    if (syncBoth) secondaryPath.points.push_back(otherFake->getPosition());
 
     for (int step = 0; step < initialIterations; ++step) {
         if (hasDied(fake) || fake->m_isDead) break;
@@ -385,33 +405,47 @@ void Simulator::simulatePath(
         fake->resetCollisionLog(false);
         fake->m_playEffects = false;
         fake->update(delta);
+        fake->m_unkUnused3 = fake->getRotation();
         fake->updateRotation(delta);
+        fake->m_shipRotation = fake->getPosition();
 
         if (syncBoth && !hasDied(otherFake) && !otherFake->m_isDead) {
             otherFake->resetTouchedRings(false);
             otherFake->resetCollisionLog(false);
             otherFake->m_playEffects = false;
             otherFake->update(delta);
+            otherFake->m_unkUnused3 = otherFake->getRotation();
             otherFake->updateRotation(delta);
+            otherFake->m_shipRotation = otherFake->getPosition();
         }
 
         const int collision = layer->checkCollisions(fake, delta, false);
+        int otherCollision = 0;
         if (syncBoth && !hasDied(otherFake) && !otherFake->m_isDead)
-            layer->checkCollisions(otherFake, delta, false);
+            otherCollision = layer->checkCollisions(otherFake, delta, false);
 
         simphys::checkSpawnObjects(layer, fake);
         if (syncBoth && !hasDied(otherFake) && !otherFake->m_isDead)
             simphys::checkSpawnObjects(layer, otherFake);
 
         path.points.push_back(fake->getPosition());
+        if (syncBoth) secondaryPath.points.push_back(otherFake->getPosition());
         if (collision == 1 || hasDied(fake) || fake->m_isDead) {
             path.death = makeDeathBox(fake, baseWidth * 0.65f);
+            break;
+        }
+        if (syncBoth && (otherCollision == 1 || hasDied(otherFake) || otherFake->m_isDead)) {
+            secondaryPath.death = makeDeathBox(otherFake, baseWidth * 0.65f);
             break;
         }
     }
 
     fake->setVisible(false);
-    if (syncBoth) otherFake->setVisible(false);
+    if (syncBoth) {
+        otherFake->setVisible(false);
+        if (secondaryPath.points.size() > 1)
+            m_paths.push_back(std::move(secondaryPath));
+    }
     clearActivated();
     layer->m_gameState = savedGameState;
 }
@@ -452,7 +486,8 @@ void Simulator::update(PlayLayer* layer) {
         0.75f, static_cast<float>(subbot::state().trajectoryWidth / zoom)
     );
     const int playerCount = layer->m_player2 &&
-        layer->m_gameState.m_isDualMode ? 2 : 1;
+        layer->m_gameState.m_isDualMode && layer->m_levelSettings &&
+        layer->m_levelSettings->m_twoPlayerMode ? 2 : 1;
 
     for (int playerIndex = 0; playerIndex < playerCount; ++playerIndex) {
         auto* real = playerIndex == 0 ? layer->m_player1 : layer->m_player2;
