@@ -556,11 +556,12 @@ class $modify(SubbotScheduler, CCScheduler) {
                 const auto input = pausedTouchInputs.front();
                 pausedTouchInputs.erase(pausedTouchInputs.begin());
                 s.injecting = true;
-                if (input.down) {
-                    playLayer->pushButton(input.button - 1, input.player2);
-                } else {
-                    playLayer->releaseButton(input.button - 1, input.player2);
-                }
+                // Queue through the bound GD base-layer input method. Geode's
+                // Android bindings expose handleButton on GJBaseGameLayer;
+                // Echo's PlayLayer wrapper is not part of this target API.
+                static_cast<GJBaseGameLayer*>(playLayer)->handleButton(
+                    input.down, input.button, !input.player2
+                );
                 s.injecting = false;
             }
         }
