@@ -11,6 +11,10 @@
 
 using namespace geode::prelude;
 
+namespace subbot::physics {
+void reset();
+}
+
 bool SubbotPanel::init(float width, float height) {
     if (!Popup::init(width, height, "GJ_square01.png")) return false;
     setTitle("SUBBOT1", "goldFont.fnt", 0.7f);
@@ -183,10 +187,16 @@ void SubbotPanel::onPlay(CCObject*) {
 void SubbotPanel::onToggleCBF(CCObject*) {
     auto& s = subbot::state();
     s.cbfEnabled = !s.cbfEnabled;
-    if (auto* layer = PlayLayer::get(); layer && s.cbfEnabled) {
-        layer->m_clickBetweenSteps = false;
-        layer->m_clickOnSteps = false;
+    if (auto* layer = PlayLayer::get()) {
+        // Drop commands timestamped under the previous mode. The queue is
+        // rebuilt on the next update so toggling CBF cannot replay stale taps.
+        layer->m_queuedButtons.clear();
+        if (s.cbfEnabled) {
+            layer->m_clickBetweenSteps = false;
+            layer->m_clickOnSteps = false;
+        }
     }
+    subbot::physics::reset();
     subbot::saveSettings();
     refreshStatus();
 }
