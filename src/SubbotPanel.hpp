@@ -46,6 +46,9 @@ private:
 
     geode::TextInput* m_subFpsInput = nullptr;
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_stepperToggleLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_trajectoryToggleLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_cbfToggleLabel = nullptr;
     cocos2d::CCLayerColor* m_activeTabUnderline = nullptr;
     float m_tabCenters[5] = {};
     float m_tabUnderlineY = 0.f;
