@@ -30,6 +30,13 @@ int main() {
     assert(plan.capped);
     assert(plan.deltaPerSubstep > 0.0);
 
+    const auto manualDelta = manualSubstepDelta(1.0, 4);
+    assert(manualDelta > 0.0);
+    assert(std::abs(manualDelta - (1.0 / 960.0)) < 1.0e-15);
+    assert(std::abs(manualSubstepDelta(0.5, 2) - (1.0 / 960.0)) < 1.0e-15);
+    assert(manualSubstepDelta(1.0, 0) == 0.0);
+    assert(manualSubstepDelta(std::numeric_limits<double>::infinity(), 4) == 0.0);
+
     FrameSubstep cursor{7, 9};
     assert(advance(cursor, 1, 10));
     assert((cursor == FrameSubstep{8, 0}));
