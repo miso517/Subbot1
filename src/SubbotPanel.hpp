@@ -11,7 +11,8 @@ public:
 private:
     bool init(float width, float height);
     ::CCMenuItemSpriteExtra* addTextButton(
-        cocos2d::CCMenu*, const char*, float, float, cocos2d::SEL_MenuHandler
+        cocos2d::CCMenu*, const char*, float, float, float, float,
+        cocos2d::SEL_MenuHandler
     );
     void refreshStatus();
     void onSubFpsChanged(std::string const&);
@@ -22,8 +23,11 @@ private:
     void onToggleTrajectory(cocos2d::CCObject*);
     void onToggleStepper(cocos2d::CCObject*);
     void onTogglePause(cocos2d::CCObject*);
+    void onStepSubstep(cocos2d::CCObject*);
     void onStepFrame(cocos2d::CCObject*);
     void onStepTick(cocos2d::CCObject*);
+    void onBackstep(cocos2d::CCObject*);
+    void onExportSlc(cocos2d::CCObject*);
     void onCursorBack(cocos2d::CCObject*);
     void onCursorForward(cocos2d::CCObject*);
     void onCursorSubBack(cocos2d::CCObject*);
