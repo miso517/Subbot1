@@ -10,7 +10,9 @@ public:
 
 private:
     bool init(float width, float height);
-    ::CCMenuItemSpriteExtra* addTextButton(cocos2d::CCMenu*, const char*, float, float, cocos2d::SEL_MenuHandler);
+    ::CCMenuItemSpriteExtra* addTextButton(
+        cocos2d::CCMenu*, const char*, float, float, cocos2d::SEL_MenuHandler
+    );
     void refreshStatus();
     void onSubFpsChanged(std::string const&);
     void onRecord(cocos2d::CCObject*);
@@ -18,10 +20,12 @@ private:
     void onPlay(cocos2d::CCObject*);
     void onToggleCBF(cocos2d::CCObject*);
     void onToggleTrajectory(cocos2d::CCObject*);
-    void onSubstepBack(cocos2d::CCObject*);
-    void onSubstepForward(cocos2d::CCObject*);
-    void onFrameBack(cocos2d::CCObject*);
-    void onFrameForward(cocos2d::CCObject*);
+    void onToggleStepper(cocos2d::CCObject*);
+    void onTogglePause(cocos2d::CCObject*);
+    void onStepFrame(cocos2d::CCObject*);
+    void onStepTick(cocos2d::CCObject*);
+    void onCursorBack(cocos2d::CCObject*);
+    void onCursorForward(cocos2d::CCObject*);
 
     geode::TextInput* m_subFpsInput = nullptr;
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
