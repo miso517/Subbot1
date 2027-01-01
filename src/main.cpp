@@ -132,6 +132,7 @@ void reset();
 
 double lastFrameTime = 0.0;
 double currentFrameTime = 0.0;
+float lastSchedulerDelta = 0.0f;
 bool firstFrame = true;
 bool skipUpdate = true;
 bool inputThisStep = false;
@@ -583,6 +584,7 @@ class $modify(SubbotScheduler, CCScheduler) {
         using namespace subbot::physics;
         auto& s = subbot::state();
         currentFrameTime = getCurrentTimestamp();
+        lastSchedulerDelta = std::clamp(dt, 0.0f, 0.25f);
         ++s.renderedFrames;
 
         auto* playLayer = PlayLayer::get();
@@ -633,7 +635,18 @@ class $modify(SubbotScheduler, CCScheduler) {
             }
         }
 
+        // The native scheduler gets one real-time update. Any additional
+        // queued hold repeats are run through zero-delta scheduler passes:
+        // each pass consumes exactly one queued manual advance, while menus,
+        // particles and other timed nodes do not receive extra elapsed time.
         CCScheduler::update(dt);
+        if (s.stepperEnabled && s.stepperPaused) {
+            for (std::uint32_t extra = 0;
+                 extra < 12 && !s.advanceQueue.empty();
+                 ++extra) {
+                CCScheduler::update(0.0f);
+            }
+        }
     }
 };
 
@@ -714,7 +727,11 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
                 currentFrameTime = lastFrameTime + quantum;
                 modifiedDelta = GJBaseGameLayer::getModifiedDelta(0.0f);
             } else {
-                modifiedDelta = GJBaseGameLayer::getModifiedDelta(dt);
+                // Extra repeat passes carry dt=0 to avoid advancing unrelated
+                // scheduler nodes; reuse the last live frame delta only for
+                // the explicitly requested FRAME step.
+                const float frameDelta = dt > 0.0f ? dt : lastSchedulerDelta;
+                modifiedDelta = GJBaseGameLayer::getModifiedDelta(frameDelta);
             }
             s.stepperPaused = true;
         } else {
