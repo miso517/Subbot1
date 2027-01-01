@@ -36,17 +36,14 @@ private:
         bool hasRotated = false;
     };
 
-    class Container;
     class DrawNode;
 
     static constexpr std::size_t kTrailLimit = 360;
 
-    void syncToObjectLayer();
     void drawPlayer(PlayerObject* player, bool player2);
     void drawObjects(GJBaseGameLayer* layer);
     void drawTrail(GJBaseGameLayer* layer);
 
-    Container* m_container = nullptr;
     DrawNode* m_drawNode = nullptr;
     DrawNode* m_trailNode = nullptr;
     GJBaseGameLayer* m_gameLayer = nullptr;
