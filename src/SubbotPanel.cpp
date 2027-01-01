@@ -147,80 +147,75 @@ bool SubbotPanel::init(float width, float height) {
     m_statusLabel->setAlignment(kCCTextAlignmentCenter);
     m_mainLayer->addChild(m_statusLabel, 10);
 
-    auto* menu = CCMenu::create();
-    if (!menu) return false;
-    menu->setPosition({0.f, 0.f});
-    m_mainLayer->addChild(menu, 30);
+    // Three compact pages keep controls readable on phone screens.
+    const float tabY = height * 0.585f;
+    const float tabW = width * 0.27f;
+    auto* tabMenu = CCMenu::create();
+    if (!tabMenu) return false;
+    tabMenu->setPosition({0.f, 0.f});
+    m_mainLayer->addChild(tabMenu, 30);
+    addTextButton(tabMenu, "BOT", width * 0.19f, tabY, tabW, buttonHeight,
+        menu_selector(SubbotPanel::onTabBot));
+    addTextButton(tabMenu, "STEP", width * 0.50f, tabY, tabW, buttonHeight,
+        menu_selector(SubbotPanel::onTabStep));
+    addTextButton(tabMenu, "TOOLS", width * 0.81f, tabY, tabW, buttonHeight,
+        menu_selector(SubbotPanel::onTabTools));
 
-    const float buttonHeight = std::clamp(height * (compact ? 0.060f : 0.078f), 22.f, 40.f);
-    if (compact) {
-        const float leftX = width * 0.275f;
-        const float rightX = width * 0.725f;
-        const float buttonWidth = width * 0.435f;
-        const std::array<float, 6> rows = {
-            height * 0.565f, height * 0.475f, height * 0.385f,
-            height * 0.295f, height * 0.205f, height * 0.115f
-        };
-
-        addTextButton(menu, "RECORD", leftX, rows[0], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onRecord));
-        addTextButton(menu, "STOP", rightX, rows[0], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStop));
-        addTextButton(menu, "PLAY", leftX, rows[1], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onPlay));
-        addTextButton(menu, "CBF", rightX, rows[1], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onToggleCBF));
-        addTextButton(menu, "TRAJECTORY", leftX, rows[2], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onToggleTrajectory));
-        addTextButton(menu, "STEPPER", rightX, rows[2], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onToggleStepper));
-        addTextButton(menu, "STEP SUB", leftX, rows[3], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStepSubstep));
-        addTextButton(menu, "STEP FRAME", rightX, rows[3], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStepFrame));
-        addTextButton(menu, "STEP TICK", leftX, rows[4], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStepTick));
-        addTextButton(menu, "BACK", rightX, rows[4], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onBackstep));
-        addTextButton(menu, "PAUSE / RUN", leftX, rows[5], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onTogglePause));
-        addTextButton(menu, "SAVE .SLC", rightX, rows[5], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onExportSlc));
-    } else {
-        const float leftX = width * 0.185f;
-        const float middleX = width * 0.50f;
-        const float rightX = width * 0.815f;
-        const float buttonWidth = width * 0.285f;
-        const std::array<float, 4> rows = {
-            height * 0.535f, height * 0.395f,
-            height * 0.255f, height * 0.115f
-        };
-
-        addTextButton(menu, "RECORD", leftX, rows[0], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onRecord));
-        addTextButton(menu, "STOP", middleX, rows[0], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStop));
-        addTextButton(menu, "PLAY", rightX, rows[0], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onPlay));
-        addTextButton(menu, "CBF", leftX, rows[1], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onToggleCBF));
-        addTextButton(menu, "TRAJECTORY", middleX, rows[1], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onToggleTrajectory));
-        addTextButton(menu, "STEPPER", rightX, rows[1], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onToggleStepper));
-        addTextButton(menu, "STEP SUB", leftX, rows[2], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStepSubstep));
-        addTextButton(menu, "STEP FRAME", middleX, rows[2], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStepFrame));
-        addTextButton(menu, "STEP TICK", rightX, rows[2], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onStepTick));
-        addTextButton(menu, "BACK", leftX, rows[3], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onBackstep));
-        addTextButton(menu, "PAUSE / RUN", middleX, rows[3], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onTogglePause));
-        addTextButton(menu, "SAVE .SLC", rightX, rows[3], buttonWidth, buttonHeight,
-            menu_selector(SubbotPanel::onExportSlc));
+    for (auto& page : m_pages) {
+        page = CCMenu::create();
+        if (!page) return false;
+        page->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(page, 25);
     }
+
+    const float buttonY1 = height * 0.455f;
+    const float buttonY2 = height * 0.335f;
+    const float buttonY3 = height * 0.215f;
+    const float buttonY4 = height * 0.095f;
+    const float leftX = width * 0.25f;
+    const float rightX = width * 0.75f;
+    const float buttonWidth = width * 0.43f;
+
+    // BOT tab: recording, playback and assist toggles.
+    addTextButton(m_pages[0], "RECORD", leftX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onRecord));
+    addTextButton(m_pages[0], "STOP", rightX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStop));
+    addTextButton(m_pages[0], "PLAY", leftX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onPlay));
+    addTextButton(m_pages[0], "X CBF", rightX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleCBF));
+    addTextButton(m_pages[0], "X TRAJECTORY", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleTrajectory));
+    addTextButton(m_pages[0], "X STEPPER", rightX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleStepper));
+
+    // STEPPER tab: arrows indicate actions that advance the simulation.
+    addTextButton(m_pages[1], "> STEP SUB", leftX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStepSubstep));
+    addTextButton(m_pages[1], "> STEP FRAME", rightX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStepFrame));
+    addTextButton(m_pages[1], "> STEP TICK", leftX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStepTick));
+    addTextButton(m_pages[1], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onBackstep));
+    addTextButton(m_pages[1], "PAUSE / RUN", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onTogglePause));
+    addTextButton(m_pages[1], "X STEPPER", rightX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleStepper));
+
+    // TOOLS tab: replay export and timeline cursor controls.
+    addTextButton(m_pages[2], "SAVE .SLC", leftX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onExportSlc));
+    addTextButton(m_pages[2], "CURSOR -", rightX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onCursorBack));
+    addTextButton(m_pages[2], "CURSOR +", leftX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onCursorForward));
+    addTextButton(m_pages[2], "SUB -", rightX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onCursorSubBack));
+    addTextButton(m_pages[2], "SUB +", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onCursorSubForward));
+    setPage(0);
 
     refreshStatus();
     return true;
@@ -276,6 +271,16 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     menu->addChild(item);
     return item;
 }
+
+void SubbotPanel::setPage(int page) {
+    page = std::clamp(page, 0, 2);
+    for (int i = 0; i < 3; ++i)
+        if (m_pages[i]) m_pages[i]->setVisible(i == page);
+}
+
+void SubbotPanel::onTabBot(CCObject*) { setPage(0); }
+void SubbotPanel::onTabStep(CCObject*) { setPage(1); }
+void SubbotPanel::onTabTools(CCObject*) { setPage(2); }
 
 void SubbotPanel::refreshStatus() {
     if (!m_statusLabel) return;
