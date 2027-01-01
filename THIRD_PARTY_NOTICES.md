@@ -33,10 +33,10 @@ SOFTWARE.
 
 ## Silicate trajectory and physics simulator
 
-The trajectory path data structures, point-thinning/merging helpers, draw-node renderer, fake-player prediction flow, and selected physics/collision helpers in `src/trajectory/` are adapted from the GPL-3.0-licensed Silicate upstream project:
+The trajectory path data structures, point-thinning/merging helpers, draw-node renderer, fake-player prediction flow, selected physics/collision helpers, and visit-driven hitbox overlay in `src/trajectory/` are adapted from the GPL-3.0-licensed Silicate upstream project:
 
 - Project: https://git.puppy.lgbt/silicate/silicate-upstream
-- Source: `src/trajectory/path.hpp`, `src/trajectory/path.cpp`, `src/trajectory/renderer.hpp`, `src/trajectory/renderer.cpp`, `src/trajectory/trajectory.hpp`, `src/trajectory/trajectory.cpp`, `src/physics/collisions.hpp`, `src/physics/collisions.cpp`, `src/physics/player.hpp`, `src/physics/player.cpp`, `src/physics/gravity.hpp`, `src/physics/gravity.cpp`, `src/assist/hitboxes.hpp`, and `src/assist/hitboxes.cpp`
+- Source references: Silicate `src/trajectory/path.hpp`, `src/trajectory/path.cpp`, `src/trajectory/renderer.hpp`, `src/trajectory/renderer.cpp`, `src/trajectory/trajectory.hpp`, `src/trajectory/trajectory.cpp`, `src/physics/collisions.hpp`, `src/physics/collisions.cpp`, `src/physics/player.hpp`, `src/physics/player.cpp`, `src/physics/gravity.hpp`, `src/physics/gravity.cpp`, `src/assist/hitboxes.hpp`, and `src/assist/hitboxes.cpp`. The Android/Geode hitbox adaptation is in Subbot1 `src/trajectory/Hitboxes.hpp` and `src/trajectory/Hitboxes.cpp`.
 - License: GNU General Public License v3.0
 - Adaptations: namespaced for Subbot1, converted to Geode 6.1 / Geometry Dash 2.2091 bindings, separated simulation-only state from live game state, connected to hidden PlayerObject clones, and made compatible with the Android Cocos renderer.
 - Scope note: the port mirrors Silicate's implemented simulation/collision paths; Silicate's upstream has incomplete collision/trigger coverage, and Subbot1 does not claim support for every GD trigger or third-party physics modification.
