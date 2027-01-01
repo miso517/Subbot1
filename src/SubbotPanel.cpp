@@ -147,19 +147,31 @@ bool SubbotPanel::init(float width, float height) {
     m_statusLabel->setAlignment(kCCTextAlignmentCenter);
     m_mainLayer->addChild(m_statusLabel, 10);
 
-    // Three compact pages keep controls readable on phone screens.
-    const float buttonHeight = std::clamp(height * (compact ? 0.060f : 0.078f), 22.f, 40.f);
-    const float tabY = height * 0.585f;
-    const float tabW = width * 0.27f;
+    // Silicate-style navigation + a translucent rounded settings card.
+    // This is a native Cocos/Geode mobile port of the source layout: the
+    // original Tabby/ImGui Win32 renderer cannot run on Android unchanged.
+    auto* navigationTitle = CCLabelBMFont::create("NAVIGATION", "chatFont.fnt");
+    if (navigationTitle) {
+        navigationTitle->setScale(std::clamp(m_fontScale * 0.58f, 0.18f, 0.30f));
+        navigationTitle->setColor(ccc3(150, 178, 205));
+        navigationTitle->setPosition({centerX, height * 0.595f});
+        m_mainLayer->addChild(navigationTitle, 10);
+    }
+
+    const float buttonHeight = std::clamp(height * (compact ? 0.060f : 0.074f), 22.f, 40.f);
+    const float tabY = height * 0.545f;
+    const float tabW = width * 0.235f;
     auto* tabMenu = CCMenu::create();
     if (!tabMenu) return false;
     tabMenu->setPosition({0.f, 0.f});
     m_mainLayer->addChild(tabMenu, 30);
-    addTextButton(tabMenu, "BOT", width * 0.19f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "RECORD", width * 0.13f, tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabBot));
-    addTextButton(tabMenu, "STEP", width * 0.50f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "ASSIST", width * 0.375f, tabY, tabW, buttonHeight,
+        menu_selector(SubbotPanel::onTabAssist));
+    addTextButton(tabMenu, "STEP", width * 0.625f, tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabStep));
-    addTextButton(tabMenu, "TOOLS", width * 0.81f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "TOOLS", width * 0.87f, tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabTools));
 
     for (auto& page : m_pages) {
@@ -169,52 +181,97 @@ bool SubbotPanel::init(float width, float height) {
         m_mainLayer->addChild(page, 25);
     }
 
-    const float buttonY1 = height * 0.455f;
-    const float buttonY2 = height * 0.335f;
-    const float buttonY3 = height * 0.215f;
-    const float buttonY4 = height * 0.095f;
-    const float leftX = width * 0.25f;
-    const float rightX = width * 0.75f;
+    // Silicate's settingsCard treatment: very low-opacity cool fill,
+    // rounded corners and a fine pale border. Keep the card fixed to the
+    // content area so it never stretches labels or controls.
+    const float cardWidth = width * 0.92f;
+    const float cardHeight = height * 0.465f;
+    auto* card = makeGlassPanel(
+        {cardWidth, cardHeight},
+        ccc3(224, 235, 250),
+        20,
+        15.f
+    );
+    if (card) {
+        card->setPosition({centerX, height * 0.275f});
+        m_mainLayer->addChild(card, 6);
+        auto* cardGloss = CCLayerColor::create(
+            ccc4(240, 247, 255, 9),
+            cardWidth - 16.f,
+            cardHeight * 0.22f
+        );
+        if (cardGloss) {
+            cardGloss->setPosition({8.f, cardHeight * 0.74f});
+            card->addChild(cardGloss, 2);
+        }
+        auto* border = CCDrawNode::create();
+        if (border) {
+            const float left = centerX - cardWidth * 0.5f;
+            const float right = centerX + cardWidth * 0.5f;
+            const float bottom = height * 0.275f - cardHeight * 0.5f;
+            const float top = height * 0.275f + cardHeight * 0.5f;
+            const auto borderColor = ccc4f(0.88f, 0.92f, 1.0f, 0.14f);
+            border->drawSegment({left + 15.f, bottom}, {right - 15.f, bottom}, 0.8f, borderColor);
+            border->drawSegment({left + 15.f, top}, {right - 15.f, top}, 0.8f, borderColor);
+            border->drawSegment({left, bottom + 15.f}, {left, top - 15.f}, 0.8f, borderColor);
+            border->drawSegment({right, bottom + 15.f}, {right, top - 15.f}, 0.8f, borderColor);
+            m_mainLayer->addChild(border, 8);
+        }
+    }
+
+    auto* mainTitle = CCLabelBMFont::create("MAIN", "chatFont.fnt");
+    if (mainTitle) {
+        mainTitle->setScale(std::clamp(m_fontScale * 0.58f, 0.18f, 0.30f));
+        mainTitle->setColor(ccc3(150, 178, 205));
+        mainTitle->setPosition({centerX, height * 0.475f});
+        m_mainLayer->addChild(mainTitle, 10);
+    }
+
+    const float buttonY1 = height * 0.385f;
+    const float buttonY2 = height * 0.265f;
+    const float buttonY3 = height * 0.145f;
+    const float leftX = width * 0.27f;
+    const float rightX = width * 0.73f;
     const float buttonWidth = width * 0.43f;
 
-    // BOT tab: recording, playback and assist toggles.
+    // RECORD tab.
     addTextButton(m_pages[0], "RECORD", leftX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onRecord));
     addTextButton(m_pages[0], "STOP", rightX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onStop));
     addTextButton(m_pages[0], "PLAY", leftX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onPlay));
-    addTextButton(m_pages[0], "X CBF", rightX, buttonY2, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onToggleCBF));
-    addTextButton(m_pages[0], "X TRAJECTORY", leftX, buttonY3, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onToggleTrajectory));
-    addTextButton(m_pages[0], "X STEPPER", rightX, buttonY3, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onToggleStepper));
-
-    // STEPPER tab: arrows indicate actions that advance the simulation.
-    addTextButton(m_pages[1], "> STEP SUB", leftX, buttonY1, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onStepSubstep));
-    addTextButton(m_pages[1], "> STEP FRAME", rightX, buttonY1, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onStepFrame));
-    addTextButton(m_pages[1], "> STEP TICK", leftX, buttonY2, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onStepTick));
-    addTextButton(m_pages[1], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onBackstep));
-    addTextButton(m_pages[1], "PAUSE / RUN", leftX, buttonY3, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onTogglePause));
-    addTextButton(m_pages[1], "X STEPPER", rightX, buttonY3, buttonWidth, buttonHeight,
-        menu_selector(SubbotPanel::onToggleStepper));
-
-    // TOOLS tab: replay export and timeline cursor controls.
-    addTextButton(m_pages[2], "SAVE .SLC", leftX, buttonY1, buttonWidth, buttonHeight,
+    addTextButton(m_pages[0], "SAVE .SLC", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onExportSlc));
-    addTextButton(m_pages[2], "CURSOR -", rightX, buttonY1, buttonWidth, buttonHeight,
+
+    // ASSIST tab.
+    addTextButton(m_pages[1], "X CBF", leftX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleCBF));
+    addTextButton(m_pages[1], "X TRAJECTORY", rightX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleTrajectory));
+    addTextButton(m_pages[1], "X STEPPER", leftX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleStepper));
+    addTextButton(m_pages[1], "PAUSE / RUN", rightX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onTogglePause));
+
+    // STEP tab.
+    addTextButton(m_pages[2], "> SUBSTEP", leftX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStepSubstep));
+    addTextButton(m_pages[2], "> FRAME", rightX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStepFrame));
+    addTextButton(m_pages[2], "> PHYSICS TICK", leftX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onStepTick));
+    addTextButton(m_pages[2], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onBackstep));
+
+    // TOOLS tab.
+    addTextButton(m_pages[3], "CURSOR -", leftX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorBack));
-    addTextButton(m_pages[2], "CURSOR +", leftX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "CURSOR +", rightX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorForward));
-    addTextButton(m_pages[2], "SUB -", rightX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "SUBSTEP -", leftX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorSubBack));
-    addTextButton(m_pages[2], "SUB +", leftX, buttonY3, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "SUBSTEP +", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorSubForward));
     setPage(0);
 
@@ -274,14 +331,15 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
 }
 
 void SubbotPanel::setPage(int page) {
-    page = std::clamp(page, 0, 2);
-    for (int i = 0; i < 3; ++i)
+    page = std::clamp(page, 0, 3);
+    for (int i = 0; i < 4; ++i)
         if (m_pages[i]) m_pages[i]->setVisible(i == page);
 }
 
 void SubbotPanel::onTabBot(CCObject*) { setPage(0); }
-void SubbotPanel::onTabStep(CCObject*) { setPage(1); }
-void SubbotPanel::onTabTools(CCObject*) { setPage(2); }
+void SubbotPanel::onTabAssist(CCObject*) { setPage(1); }
+void SubbotPanel::onTabStep(CCObject*) { setPage(2); }
+void SubbotPanel::onTabTools(CCObject*) { setPage(3); }
 
 void SubbotPanel::refreshStatus() {
     if (!m_statusLabel) return;
