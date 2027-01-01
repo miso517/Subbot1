@@ -154,6 +154,10 @@ void Renderer::draw(
     float minDist
 ) {
     if (!m_node) return;
+    if (m_parent && m_node->getParent() != m_parent) {
+        m_node->removeFromParent();
+        m_parent->addChild(m_node, 100003);
+    }
     syncToObjectLayer();
     m_node->clear();
     m_node->setVisible(true);
