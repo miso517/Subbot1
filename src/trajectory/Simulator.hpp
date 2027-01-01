@@ -25,6 +25,7 @@ public:
     void shutdown();
     void invalidate();
     void update(PlayLayer* layer);
+    void resetAttempt(PlayLayer* layer);
 
     bool isFakePlayer(PlayerObject* player) const;
     bool isSimulating() const { return m_simulating; }
