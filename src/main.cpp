@@ -89,7 +89,7 @@ void reset() {
     midStep = false;
 }
 
-void resetCollisionLog(PlayerObject& player) {
+void resetCollisionLogDecomp(PlayerObject& player) {
     if (player.m_collisionLogTop) player.m_collisionLogTop->removeAllObjects();
     if (player.m_collisionLogBottom) player.m_collisionLogBottom->removeAllObjects();
     if (player.m_collisionLogLeft) player.m_collisionLogLeft->removeAllObjects();
@@ -531,7 +531,7 @@ class $modify(SubbotPlayerObject, PlayerObject) {
                     else
                         layer->checkCollisions(this, stepDelta, true);
                     PlayerObject::updateRotation(substepDelta);
-                    resetCollisionLog(*this);
+                    resetCollisionLogDecomp(*this);
                 }
             } else if (step.endStep) {
                 PlayerObject::update(stepDelta);
@@ -547,7 +547,7 @@ class $modify(SubbotPlayerObject, PlayerObject) {
                     else
                         layer->checkCollisions(p2, stepDelta, true);
                     p2->updateRotation(substepDelta);
-                    resetCollisionLog(*p2);
+                    resetCollisionLogDecomp(*p2);
                 }
             } else if (step.endStep) {
                 p2->update(stepDelta);
