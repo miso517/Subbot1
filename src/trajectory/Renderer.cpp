@@ -22,8 +22,21 @@ DrawNode* DrawNode::create() {
 }
 
 Renderer* Renderer::create(PlayLayer* layer) {
-    if (!layer || !layer->m_debugDrawNode || !layer->m_debugDrawNode->getParent())
+    if (!layer) return nullptr;
+
+    // The debug draw node is optional in normal gameplay (it is only needed
+    // for hitbox/debug rendering). Requiring it made trajectory silently
+    // disappear for players who had debug hitboxes disabled. Use the actual
+    // level object layer first, then fall back to the debug node's parent.
+    cocos2d::CCNode* parent = layer->m_objectLayer;
+    if (!parent && layer->m_debugDrawNode)
+        parent = layer->m_debugDrawNode->getParent();
+    if (!parent && layer->m_player1)
+        parent = layer->m_player1->getParent();
+    if (!parent) {
+        log::warn("Subbot trajectory: no valid level render parent");
         return nullptr;
+    }
 
     auto* renderer = new Renderer();
     renderer->m_node = DrawNode::create();
@@ -34,12 +47,16 @@ Renderer* Renderer::create(PlayLayer* layer) {
 
     renderer->m_node->retain();
     renderer->m_node->setID("subbot-trajectory-renderer");
+    renderer->m_node->setPosition({0.f, 0.f});
+    renderer->m_node->setVisible(true);
+    renderer->m_node->disableDrawArea();
     renderer->m_node->setBlendFunc(ccBlendFunc{770, 771});
-    renderer->m_parent = layer->m_debugDrawNode->getParent();
+    renderer->m_parent = parent;
     renderer->m_parent->addChild(
         renderer->m_node,
         layer->m_uiLayer ? layer->m_uiLayer->getZOrder() + 10000 : 10000
     );
+    log::info("Subbot trajectory renderer attached to level layer");
     return renderer;
 }
 
