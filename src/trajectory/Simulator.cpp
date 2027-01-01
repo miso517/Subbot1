@@ -47,8 +47,15 @@ bool isClicking(PlayerObject* player) {
 DeathBox makeDeathBox(PlayerObject* player, float width) {
     DeathBox box{};
     if (!player) return box;
-    box.rect = player->getObjectRect();
-    box.inner = player->getObjectRect(0.3f, 0.3f);
+    auto inset = [width](CCRect rect) {
+        rect.origin.x += width;
+        rect.origin.y += width;
+        rect.size.width = std::max(0.f, rect.size.width - width * 2.f);
+        rect.size.height = std::max(0.f, rect.size.height - width * 2.f);
+        return rect;
+    };
+    box.rect = inset(player->getObjectRect());
+    box.inner = inset(player->getObjectRect(0.3f, 0.3f));
     box.rotation = player->getRotation();
     box.width = width;
     box.rotatedColor = ccc4f(0.02f, 0.035f, 0.05f, 0.98f);
