@@ -3,6 +3,7 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
+#include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/cocos/draw_nodes/CCDrawNode.h>
 #include <Geode/ui/NineSlice.hpp>
