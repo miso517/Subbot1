@@ -1,6 +1,6 @@
 --- a/src/backend.cpp
 +++ b/src/backend.cpp
-@@ -359,11 +359,17 @@ void ImGuiCocos::newFrame() {
+@@ -359,11 +359,16 @@ void ImGuiCocos::newFrame() {
  		io.DeltaTime = 1.f / 60.f;
  	}
  
