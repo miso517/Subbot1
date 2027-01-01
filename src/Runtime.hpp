@@ -46,6 +46,8 @@ struct Runtime {
     bool trajectoryTrailEnabled = true;
     double trajectoryLength = 0.55;
     double trajectoryWidth = 2.2;
+    bool uiAdaptiveScale = true;
+    float uiScale = 1.0f;
 
     bool recording = false;
     bool playing = false;
@@ -61,6 +63,10 @@ struct Runtime {
     std::uint32_t holdRepeatMultiplier = 1; // 1x through 128x presets
     std::uint32_t holdRepeatDelayMs = 500;
 
+    // Fast seek advances the real physics pipeline in bounded scheduler batches.
+    bool seekActive = false;
+    std::uint64_t seekTargetTick = 0;
+    std::uint64_t seekTargetSubstep = 0;
 
     bool hitboxesEnabled = true;
     bool objectHitboxesEnabled = true;
@@ -163,6 +169,10 @@ inline void loadSettings() {
     s.trajectoryWidth = std::clamp(
         mod->getSavedValue<double>("trajectory-width", 2.2), 0.5, 8.0
     );
+    s.uiAdaptiveScale = mod->getSavedValue<bool>("ui-adaptive-scale", true);
+    s.uiScale = std::clamp(
+        mod->getSavedValue<float>("ui-scale", 1.0f), 0.65f, 1.6f
+    );
     s.holdRepeatRate = std::clamp<std::uint32_t>(
         mod->getSavedValue<std::uint32_t>("stepper-hold-rate", 30), 1, 240
     );
@@ -264,6 +274,8 @@ inline void saveSettings() {
     mod->setSavedValue("trajectory-trail-enabled", s.trajectoryTrailEnabled);
     mod->setSavedValue("trajectory-length", s.trajectoryLength);
     mod->setSavedValue("trajectory-width", s.trajectoryWidth);
+    mod->setSavedValue("ui-adaptive-scale", s.uiAdaptiveScale);
+    mod->setSavedValue("ui-scale", s.uiScale);
     mod->setSavedValue("stepper-hold-rate", s.holdRepeatRate);
     mod->setSavedValue("stepper-hold-multiplier", s.holdRepeatMultiplier);
     mod->setSavedValue("stepper-hold-delay-ms", s.holdRepeatDelayMs);
