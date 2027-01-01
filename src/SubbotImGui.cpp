@@ -644,8 +644,14 @@ void drawPanel(PlayLayer* layer, float scale) {
 
         if (!layer) {
             ImGui::Spacing();
-            ImGui::TextColored(ImVec4(1.0f, 0.70f, 0.33f, 1.0f),
-                "Enter a level to use physics, macro, and prediction controls.");
+            if (LevelEditorLayer::get()) {
+                ImGui::TextColored(ImVec4(0.22f, 0.78f, 0.74f, 1.0f),
+                    "EDITOR MODE");
+                ImGui::TextDisabled("Playtest the level to activate live physics, trajectory, and hitbox overlays.");
+            } else {
+                ImGui::TextColored(ImVec4(1.0f, 0.70f, 0.33f, 1.0f),
+                    "Enter a level to use physics, macro, and prediction controls.");
+            }
         }
     }
     ImGui::End();
