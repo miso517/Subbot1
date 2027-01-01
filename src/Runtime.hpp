@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -54,6 +55,11 @@ struct Runtime {
     bool stepperEnabled = false;
     bool stepperPaused = true;
     StepAdvance pendingAdvance = StepAdvance::None;
+    // Silicate-style held-control repeat settings.
+    double stepperRepeatFrequency = 30.0;
+    double stepperHoldDelayMs = 500.0;
+    std::deque<StepAdvance> advanceQueue;
+    bool hitboxesEnabled = true;
     // Manual advances are queued so rapid taps and hold-repeat never collapse
     // into a single pending flag before the next GD scheduler update.
     std::deque<StepAdvance> advanceQueue;
@@ -159,6 +165,14 @@ inline void loadSettings() {
     s.trajectoryWidth = std::clamp(
         mod->getSavedValue<double>("trajectory-width", 2.2), 0.5, 8.0
     );
+    s.stepperRepeatFrequency = std::clamp(
+        mod->getSavedValue<double>("stepper-repeat-frequency", 30.0), 1.0, 1000.0
+    );
+    s.stepperHoldDelayMs = std::clamp(
+        mod->getSavedValue<double>("stepper-hold-delay-ms", 500.0), 0.0, 5000.0
+    );
+    s.hitboxesEnabled = mod->getSavedValue<bool>("hitboxes-enabled", true);
+    s.advanceQueue.clear();
     s.holdRepeatRate = std::clamp<std::uint32_t>(
         mod->getSavedValue<std::uint32_t>("stepper-hold-rate", 30), 1, 240
     );
@@ -251,10 +265,24 @@ inline void saveSettings() {
     mod->setSavedValue("trajectory-trail-enabled", s.trajectoryTrailEnabled);
     mod->setSavedValue("trajectory-length", s.trajectoryLength);
     mod->setSavedValue("trajectory-width", s.trajectoryWidth);
+    mod->setSavedValue("stepper-repeat-frequency", s.stepperRepeatFrequency);
+    mod->setSavedValue("stepper-hold-delay-ms", s.stepperHoldDelayMs);
+    mod->setSavedValue("hitboxes-enabled", s.hitboxesEnabled);
     mod->setSavedValue("stepper-hold-rate", s.holdRepeatRate);
     mod->setSavedValue("stepper-hold-delay-ms", s.holdRepeatDelayMs);
     mod->setSavedValue("hitboxes-enabled", s.hitboxesEnabled);
     mod->setSavedValue("hitbox-trail-enabled", s.hitboxTrailEnabled);
+}
+
+inline bool queueStepAdvance(StepAdvance advance) {
+    auto& s = state();
+    if (advance == StepAdvance::None || s.advanceQueue.size() >= 8192) return false;
+    s.advanceQueue.push_back(advance);
+    return true;
+}
+
+inline void clearStepAdvanceQueue() {
+    state().advanceQueue.clear();
 }
 
 inline void saveMacro() {

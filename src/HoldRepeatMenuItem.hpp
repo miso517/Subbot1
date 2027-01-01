@@ -4,11 +4,11 @@
 #include "Runtime.hpp"
 
 #include <algorithm>
-#include <cstdint>
+#include <cmath>
 
-// Silicate-style hold repeat, driven by elapsed scheduler time instead of a
-// fixed CCNode schedule. One immediate action is sent on touch-down; the
-// configured delay and repeat frequency govern subsequent actions.
+// Touch equivalent of Silicate's held-key repeat manager.
+// Dispatch once on touch-down, wait the configurable hold delay, then catch
+// up to the configured repeat frequency using elapsed scheduler time.
 class HoldRepeatMenuItem final : public CCMenuItemSpriteExtra {
 public:
     static HoldRepeatMenuItem* create(
@@ -30,61 +30,37 @@ public:
         if (m_held) return;
 
         m_held = true;
-        m_suppressReleaseActivation = true;
-        m_heldSeconds = 0.0;
-        m_repeatAccumulator = 0.0;
-        m_repeatStarted = false;
+        m_elapsed = 0.0;
+        m_repeatElapsed = 0.0;
+        m_repeating = false;
+        m_lastFrequency = subbot::state().stepperRepeatFrequency;
+
         dispatchStep();
-        this->scheduleUpdate();
+        // Zero interval means one scheduler callback per rendered frame.
+        this->schedule(
+            schedule_selector(HoldRepeatMenuItem::repeatStep),
+            0.0f,
+            kCCRepeatForever,
+            0.0f
+        );
     }
 
     void unselected() override {
         if (m_held) {
             m_held = false;
-            this->unscheduleUpdate();
+            this->unschedule(schedule_selector(HoldRepeatMenuItem::repeatStep));
         }
         CCMenuItemSpriteExtra::unselected();
     }
 
     void activate() override {
-        // CCMenu calls activate again on finger-up. The initial touch-down
-        // action and all repeat actions have already been dispatched.
-        if (m_suppressReleaseActivation || m_held) {
+        // selected() and repeatStep() already dispatched the action.
+        // Ignore the extra CCMenu activation on finger-up.
+        if (m_held || m_suppressReleaseActivation) {
             m_suppressReleaseActivation = false;
             return;
         }
         CCMenuItemSpriteExtra::activate();
-    }
-
-    void update(float dt) override {
-        if (!m_held || !isEnabled()) return;
-
-        dt = std::clamp(dt, 0.f, 0.25f);
-        m_heldSeconds += static_cast<double>(dt);
-
-        const auto& settings = subbot::state();
-        const double delay = static_cast<double>(settings.holdRepeatDelayMs) / 1000.0;
-        if (!m_repeatStarted) {
-            if (m_heldSeconds < delay) return;
-            m_repeatStarted = true;
-            m_repeatAccumulator = 0.0;
-        }
-
-        const auto rate = std::clamp<std::uint32_t>(
-            settings.holdRepeatRate, 1, 240
-        );
-        const double interval = 1.0 / static_cast<double>(rate);
-        m_repeatAccumulator += static_cast<double>(dt);
-
-        // Bound per-frame work while retaining backlog after a long stall.
-        // This makes held input deterministic and prevents a giant catch-up
-        // burst after Android resumes from the background.
-        unsigned dispatched = 0;
-        while (m_repeatAccumulator >= interval && dispatched < 16) {
-            dispatchStep();
-            m_repeatAccumulator -= interval;
-            ++dispatched;
-        }
     }
 
 private:
@@ -92,12 +68,58 @@ private:
 
     void dispatchStep() {
         if (!m_held || !isEnabled()) return;
+        m_suppressReleaseActivation = true;
         CCMenuItemSpriteExtra::activate();
+    }
+
+    void repeatStep(float dt) {
+        if (!m_held || !isEnabled() || !std::isfinite(dt) || dt <= 0.0f)
+            return;
+
+        const auto& settings = subbot::state();
+        const double frequency = std::clamp(
+            std::isfinite(settings.stepperRepeatFrequency)
+                ? settings.stepperRepeatFrequency : 30.0,
+            1.0, 1000.0
+        );
+        const double holdDelay = std::clamp(
+            std::isfinite(settings.stepperHoldDelayMs)
+                ? settings.stepperHoldDelayMs / 1000.0 : 0.5,
+            0.0, 5.0
+        );
+        const double interval = 1.0 / frequency;
+
+        m_elapsed += static_cast<double>(dt);
+        std::uint64_t repeatCount = 0;
+
+        if (!m_repeating) {
+            if (m_elapsed < holdDelay) return;
+            m_repeating = true;
+            m_repeatElapsed = m_elapsed - holdDelay;
+            m_lastFrequency = frequency;
+            repeatCount = 1;
+        } else {
+            if (std::abs(m_lastFrequency - frequency) > 1.0e-9) {
+                m_repeatElapsed = 0.0;
+                m_lastFrequency = frequency;
+            }
+            m_repeatElapsed += static_cast<double>(dt);
+        }
+
+        const auto elapsedRepeats = static_cast<std::uint64_t>(
+            m_repeatElapsed / interval
+        );
+        m_repeatElapsed -= static_cast<double>(elapsedRepeats) * interval;
+        repeatCount = std::min<std::uint64_t>(32, repeatCount + elapsedRepeats);
+
+        for (std::uint64_t i = 0; i < repeatCount; ++i)
+            dispatchStep();
     }
 
     bool m_held = false;
     bool m_suppressReleaseActivation = false;
-    bool m_repeatStarted = false;
-    double m_heldSeconds = 0.0;
-    double m_repeatAccumulator = 0.0;
+    bool m_repeating = false;
+    double m_elapsed = 0.0;
+    double m_repeatElapsed = 0.0;
+    double m_lastFrequency = 30.0;
 };

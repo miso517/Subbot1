@@ -23,7 +23,12 @@ public:
 
     void clear();
     void setVisible(bool visible);
-    void draw(std::vector<Path> const& paths, float minDist);
+    void draw(
+        std::vector<Path> const& paths,
+        float minDist,
+        GJBaseGameLayer* gameLayer,
+        bool drawHitboxes
+    );
     cocos2d::CCPoint convertPlayerPoint(
         PlayerObject* player, cocos2d::CCPoint point
     ) const;
@@ -35,8 +40,11 @@ public:
 private:
     Renderer() = default;
 
+    void syncToObjectLayer();
+
     DrawNode* m_node = nullptr;
     cocos2d::CCNode* m_parent = nullptr;
+    cocos2d::CCNode* m_objectLayer = nullptr;
     std::vector<cocos2d::CCPoint> m_merged;
 };
 

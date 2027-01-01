@@ -24,13 +24,12 @@ DrawNode* DrawNode::create() {
 Renderer* Renderer::create(PlayLayer* layer) {
     if (!layer) return nullptr;
 
-    // The debug draw node is optional in normal gameplay (it is only needed
-    // for hitbox/debug rendering). Requiring it made trajectory silently
-    // disappear for players who had debug hitboxes disabled. Use the actual
-    // level object layer first, then fall back to the debug node's parent.
-    cocos2d::CCNode* parent = layer->m_objectLayer;
-    if (!parent && layer->m_debugDrawNode)
-        parent = layer->m_debugDrawNode->getParent();
+    // Match Silicate's actual renderer parent: the debug draw node's parent.
+    // Drawn points are in object-layer space, so the additional transform
+    // below maps them into this render parent on every draw.
+    cocos2d::CCNode* parent = layer->m_debugDrawNode
+        ? layer->m_debugDrawNode->getParent() : nullptr;
+    if (!parent) parent = layer->m_objectLayer;
     if (!parent && layer->m_player1)
         parent = layer->m_player1->getParent();
     if (!parent) {
@@ -52,10 +51,12 @@ Renderer* Renderer::create(PlayLayer* layer) {
     renderer->m_node->disableDrawArea();
     renderer->m_node->setBlendFunc(ccBlendFunc{770, 771});
     renderer->m_parent = parent;
+    renderer->m_objectLayer = layer->m_objectLayer;
     renderer->m_parent->addChild(
         renderer->m_node,
         layer->m_uiLayer ? layer->m_uiLayer->getZOrder() + 10000 : 10000
     );
+    renderer->syncToObjectLayer();
     log::info("Subbot trajectory renderer attached to level layer");
     return renderer;
 }
@@ -67,6 +68,17 @@ Renderer::~Renderer() {
         m_node = nullptr;
     }
     m_parent = nullptr;
+    m_objectLayer = nullptr;
+}
+
+void Renderer::syncToObjectLayer() {
+    if (!m_node || !m_parent || !m_objectLayer) return;
+
+    const auto objectToWorld = m_objectLayer->nodeToWorldTransform();
+    const auto worldToParent = m_parent->worldToNodeTransform();
+    m_node->setAdditionalTransform(
+        CCAffineTransformConcat(objectToWorld, worldToParent)
+    );
 }
 
 void Renderer::clear() {
@@ -133,10 +145,154 @@ static void drawRotatedRect(CCDrawNode* node, CCRect const& rect, float angle,
     );
 }
 
-void Renderer::draw(std::vector<Path> const& paths, float minDist) {
+static void drawPlayerHitboxes(CCDrawNode* node, PlayerObject* player, float width) {
+    if (!node || !player || player->m_isDead) return;
+
+    const ccColor4F outer = ccc4f(1.0f, 0.24f, 0.30f, 0.96f);
+    const ccColor4F inner = ccc4f(0.18f, 0.62f, 1.0f, 0.92f);
+    const ccColor4F rotated = ccc4f(1.0f, 0.56f, 0.12f, 0.92f);
+
+    node->drawRect(player->getObjectRect(), {0.f, 0.f, 0.f, 0.f}, width, outer);
+    node->drawRect(player->getObjectRect(0.3f, 0.3f),
+        {0.f, 0.f, 0.f, 0.f}, width * 0.8f, inner);
+
+    if (auto* box = player->getOrientedBox()) {
+        node->drawPolygon(
+            box->m_corners.data(), 4,
+            {0.f, 0.f, 0.f, 0.f}, width, rotated
+        );
+    }
+}
+
+static void drawLevelHitboxes(CCDrawNode* node, GJBaseGameLayer* layer, float width) {
+    if (!node || !layer || !layer->m_objectLayer) return;
+
+    const ccColor4F solid = ccc4f(0.22f, 0.68f, 1.0f, 0.78f);
+    const ccColor4F passable = ccc4f(0.15f, 0.90f, 0.88f, 0.80f);
+    const ccColor4F hazard = ccc4f(1.0f, 0.20f, 0.24f, 0.92f);
+    const ccColor4F interactable = ccc4f(1.0f, 0.77f, 0.20f, 0.82f);
+
+    auto& sections = layer->m_sections;
+    const int left = std::max(0, layer->m_leftSectionIndex);
+    const int right = std::min(
+        layer->m_rightSectionIndex, static_cast<int>(sections.size()) - 1
+    );
+    for (int i = left; i <= right; ++i) {
+        auto* horizontal = sections[i];
+        if (!horizontal || i >= static_cast<int>(layer->m_sectionSizes.size()) ||
+            !layer->m_sectionSizes[i]) continue;
+
+        const int bottom = std::max(0, layer->m_bottomSectionIndex);
+        const int top = std::min(
+            layer->m_topSectionIndex, static_cast<int>(horizontal->size()) - 1
+        );
+        for (int j = bottom; j <= top; ++j) {
+            auto* section = horizontal->at(j);
+            if (!section) continue;
+
+            const int count = std::min(
+                static_cast<int>(section->size()),
+                layer->m_sectionSizes[i]->at(j)
+            );
+            for (int k = 0; k < count; ++k) {
+                auto* object = section->at(k);
+                if (!object || object == layer->m_player1 ||
+                    object == layer->m_player2 || object->m_isGroupDisabled ||
+                    !object->m_isActivated ||
+                    object->m_objectType == GameObjectType::Decoration)
+                    continue;
+
+                const auto rect = object->getObjectRect();
+                switch (object->m_objectType) {
+                    case GameObjectType::Solid:
+                        node->drawRect(rect, {0.f, 0.f, 0.f, 0.f}, width,
+                            object->m_isPassable ? passable : solid);
+                        break;
+                    case GameObjectType::Slope: {
+                        std::array<CCPoint, 3> vertices = {
+                            rect.origin,
+                            CCPoint{rect.getMinX(), rect.getMaxY()},
+                            CCPoint{rect.getMaxX(), rect.getMinY()}
+                        };
+                        const CCPoint maximum{rect.getMaxX(), rect.getMaxY()};
+                        switch (object->m_slopeDirection) {
+                            case 0:
+                            case 7: vertices[1] = maximum; break;
+                            case 1:
+                            case 5: vertices[0] = maximum; break;
+                            case 3:
+                            case 6: vertices[2] = maximum; break;
+                            default: break;
+                        }
+                        node->drawPolygon(
+                            vertices.data(), 3, {0.f, 0.f, 0.f, 0.f},
+                            width, object->m_slopeIsHazard ? hazard :
+                                (object->m_isPassable ? passable : solid)
+                        );
+                        break;
+                    }
+                    case GameObjectType::Hazard:
+                    case GameObjectType::AnimatedHazard: {
+                        const float radius = object->m_objectRadius *
+                            std::max(object->m_scaleX, object->m_scaleY);
+                        if (radius > 0.f) {
+                            const auto segments = static_cast<unsigned int>(
+                                std::max(16.f, radius * 2.f *
+                                    std::sqrt(std::max(0.1f, layer->m_gameState.m_cameraZoom)))
+                            );
+                            node->drawCircle(
+                                object->getPosition(), radius,
+                                {0.f, 0.f, 0.f, 0.f}, width, hazard, segments
+                            );
+                        } else if (auto* box = object->getOrientedBox()) {
+                            node->drawPolygon(
+                                box->m_corners.data(), 4,
+                                {0.f, 0.f, 0.f, 0.f}, width, hazard
+                            );
+                        } else {
+                            node->drawRect(rect, {0.f, 0.f, 0.f, 0.f}, width, hazard);
+                        }
+                        break;
+                    }
+                    default: {
+                        // The Silicate hitbox port marks effect/ring/orb
+                        // objects as interactables, including their rotated OBB.
+                        if (auto* box = object->getOrientedBox()) {
+                            node->drawPolygon(
+                                box->m_corners.data(), 4,
+                                {0.f, 0.f, 0.f, 0.f}, width, interactable
+                            );
+                        } else {
+                            node->drawRect(rect, {0.f, 0.f, 0.f, 0.f},
+                                width, interactable);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void Renderer::draw(
+    std::vector<Path> const& paths,
+    float minDist,
+    GJBaseGameLayer* gameLayer,
+    bool drawHitboxes
+) {
     if (!m_node) return;
+    syncToObjectLayer();
     m_node->clear();
     m_node->setVisible(true);
+
+    if (drawHitboxes && gameLayer) {
+        const float zoom = std::max(0.1f, gameLayer->m_gameState.m_cameraZoom);
+        const float hitboxWidth = 0.65f / zoom;
+        drawLevelHitboxes(m_node, gameLayer, hitboxWidth);
+        drawPlayerHitboxes(m_node, gameLayer->m_player1, hitboxWidth);
+        if (gameLayer->m_gameState.m_isDualMode)
+            drawPlayerHitboxes(m_node, gameLayer->m_player2, hitboxWidth);
+    }
 
     for (auto const& path : paths) {
         if (path.points.empty()) continue;
