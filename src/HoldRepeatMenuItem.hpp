@@ -78,13 +78,13 @@ private:
 
         const auto& settings = subbot::state();
         const double frequency = std::clamp(
-            std::isfinite(settings.stepperRepeatFrequency)
-                ? settings.stepperRepeatFrequency : 30.0,
+            std::isfinite(settings.holdRepeatRate)
+                ? settings.holdRepeatRate : 30.0,
             1.0, 1000.0
         );
         const double holdDelay = std::clamp(
-            std::isfinite(settings.stepperHoldDelayMs)
-                ? settings.stepperHoldDelayMs / 1000.0 : 0.5,
+            std::isfinite(settings.holdRepeatDelayMs)
+                ? settings.holdRepeatDelayMs / 1000.0 : 0.5,
             0.0, 5.0
         );
         const double interval = 1.0 / frequency;

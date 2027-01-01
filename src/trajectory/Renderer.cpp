@@ -77,7 +77,7 @@ void Renderer::syncToObjectLayer() {
     const auto objectToWorld = m_objectLayer->nodeToWorldTransform();
     const auto worldToParent = m_parent->worldToNodeTransform();
     m_node->setAdditionalTransform(
-        CCAffineTransformConcat(objectToWorld, worldToParent)
+        cocos2d::CCAffineTransformConcat(objectToWorld, worldToParent)
     );
 }
 

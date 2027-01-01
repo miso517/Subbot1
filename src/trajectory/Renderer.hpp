@@ -2,6 +2,7 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
+#include <Geode/binding/GJBaseGameLayer.hpp>
 #include <vector>
 
 #include "Path.hpp"

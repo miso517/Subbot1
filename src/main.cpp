@@ -184,6 +184,7 @@ bool stepBackward(PlayLayer* layer) {
 
 void reset() {
     stepQueue.clear();
+    subbot::clearAdvanceQueue();
     inputVector.clear();
     pendingInputs.clear();
     pausedTouchInputs.clear();
