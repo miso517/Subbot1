@@ -24,6 +24,8 @@ void reset();
 void beginBackstepHistory(PlayLayer*);
 void clearBackstepHistory();
 bool stepBackward(PlayLayer*);
+bool startSeek(PlayLayer*, std::uint64_t targetTick, std::uint64_t targetSubstep);
+void cancelSeek();
 }
 
 namespace subbot::ui {
@@ -31,6 +33,11 @@ namespace {
 
 bool g_panelOpen = false;
 float g_lastScale = 1.0f;
+float g_lastDeviceScale = 0.0f;
+PlayLayer* g_seekLayer = nullptr;
+bool g_seekFieldsDirty = false;
+std::uint64_t g_seekTargetTick = 0;
+std::uint64_t g_seekTargetSubstep = 0;
 std::string g_notice;
 float g_noticeTimer = 0.0f;
 
@@ -208,6 +215,61 @@ void drawMacroTab(PlayLayer* layer) {
         geode::utils::file::openFolder(geode::Mod::get()->getSaveDir());
 }
 
+void drawSubstepSearcher(PlayLayer* layer) {
+    auto& s = subbot::state();
+    ImGui::Spacing();
+    ImGui::SeparatorText("SUBSTEP SEARCH");
+    ImGui::TextDisabled("Fast-forward the real 2.2091 physics pipeline to an exact cursor.");
+
+    if (!layer) {
+        ImGui::TextDisabled("Enter a level to search physics substeps.");
+        return;
+    }
+
+    if (g_seekLayer != layer) {
+        g_seekLayer = layer;
+        g_seekFieldsDirty = false;
+    }
+    if (!g_seekFieldsDirty) {
+        g_seekTargetTick = s.timelineTick;
+        g_seekTargetSubstep = s.stepperSubstepIndex;
+    }
+
+    const auto divisions = subbot::substepsPerPhysicsTick();
+    ImGui::Text("Current cursor: %llu : %llu",
+        static_cast<unsigned long long>(s.timelineTick),
+        static_cast<unsigned long long>(s.stepperSubstepIndex));
+
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float inputWidth = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
+    ImGui::SetNextItemWidth(inputWidth);
+    if (ImGui::InputScalar("Target tick", ImGuiDataType_U64, &g_seekTargetTick))
+        g_seekFieldsDirty = true;
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(inputWidth);
+    if (ImGui::InputScalar("Substep", ImGuiDataType_U64, &g_seekTargetSubstep))
+        g_seekFieldsDirty = true;
+
+    ImGui::TextDisabled("Valid substep range: 0 to %llu",
+        static_cast<unsigned long long>(divisions - 1));
+    if (ImGui::Button("SIMULATE TO TARGET", ImVec2(-1.0f, 32.0f))) {
+        if (g_seekTargetSubstep >= divisions) {
+            notify("Substep is outside the current Sub-FPS range.");
+        } else {
+            const bool exact = subbot::physics::startSeek(
+                layer, g_seekTargetTick, g_seekTargetSubstep
+            );
+            if (!exact) {
+                notify("Target is older than the retained checkpoint history.");
+            } else if (s.seekActive) {
+                notify("Fast simulation started. The game will stop at the target cursor.");
+            } else {
+                notify("Physics cursor moved to the requested substep.");
+            }
+        }
+    }
+}
+
 void drawStepperTab(PlayLayer* layer) {
     auto& s = subbot::state();
     ImGui::Text("PHYSICS STEPPER");
@@ -261,26 +323,30 @@ void drawStepperTab(PlayLayer* layer) {
     ImGui::SeparatorText("HOLD-TO-REPEAT SPEED");
     ImGui::Text("Current multiplier: %ux", s.holdRepeatMultiplier);
     ImGui::TextDisabled("Repeat requests are capped to the scheduler's 96-pass frame budget.");
-    for (std::size_t i = 0; i < kHoldMultipliers.size(); ++i) {
-        const auto value = kHoldMultipliers[i];
-        const bool selected = s.holdRepeatMultiplier == value;
-        if (selected) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.48f, 0.42f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.58f, 0.50f, 1.0f));
+    {
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float buttonWidth = (available - spacing * 4.0f) / 5.0f;
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+        for (std::size_t i = 0; i < kHoldMultipliers.size(); ++i) {
+            const auto value = kHoldMultipliers[i];
+            const bool selected = s.holdRepeatMultiplier == value;
+            if (selected) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.42f, 0.39f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.54f, 0.49f, 1.0f));
+            }
+            ImGui::PushID(static_cast<int>(value));
+            char label[16];
+            std::snprintf(label, sizeof(label), "%ux", value);
+            if (ImGui::Button(label, ImVec2(buttonWidth, 28.0f))) {
+                s.holdRepeatMultiplier = value;
+                subbot::saveSettings();
+            }
+            ImGui::PopID();
+            if (selected) ImGui::PopStyleColor(2);
+            if ((i + 1) % 5 != 0) ImGui::SameLine();
         }
-        ImGui::PushID(static_cast<int>(value));
-        char label[16];
-        std::snprintf(label, sizeof(label), "%ux", value);
-        if (ImGui::Button(label, ImVec2(
-                (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2.0f) / 3.0f,
-                38.0f
-            ))) {
-            s.holdRepeatMultiplier = value;
-            subbot::saveSettings();
-        }
-        ImGui::PopID();
-        if (selected) ImGui::PopStyleColor(2);
-        if ((i + 1) % 3 != 0) ImGui::SameLine();
+        ImGui::PopStyleVar();
     }
 
     int baseRate = static_cast<int>(s.holdRepeatRate);
@@ -297,22 +363,38 @@ void drawStepperTab(PlayLayer* layer) {
         s.holdRepeatRate * s.holdRepeatMultiplier);
 
     ImGui::Spacing();
-    ImGui::SeparatorText("MANUAL ADVANCE");
-    const float spacing = ImGui::GetStyle().ItemSpacing.x;
-    const float buttonWidth = (ImGui::GetContentRegionAvail().x - spacing * 3.0f) / 4.0f;
-    ImGui::BeginDisabled(!layer);
-    holdButton("SUBSTEP", ImVec2(buttonWidth, 48.0f), 0,
-        subbot::StepAdvance::Substep);
-    ImGui::SameLine();
-    holdButton("FRAME", ImVec2(buttonWidth, 48.0f), 1,
-        subbot::StepAdvance::Frame);
-    ImGui::SameLine();
-    holdButton("PHYSICS TICK", ImVec2(buttonWidth, 48.0f), 2,
-        subbot::StepAdvance::PhysicsTick);
-    ImGui::SameLine();
-    holdButton("BACK", ImVec2(buttonWidth, 48.0f), 3,
-        subbot::StepAdvance::None, true);
-    ImGui::EndDisabled();
+    ImGui::SeparatorText("MANUAL PHYSICS");
+    {
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float width = (ImGui::GetContentRegionAvail().x - spacing * 3.0f) / 4.0f;
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+        ImGui::BeginDisabled(!layer);
+        holdButton("SUBSTEP", ImVec2(width, 32.0f), 0,
+            subbot::StepAdvance::Substep);
+        ImGui::SameLine();
+        holdButton("FRAME", ImVec2(width, 32.0f), 1,
+            subbot::StepAdvance::Frame);
+        ImGui::SameLine();
+        holdButton("TICK", ImVec2(width, 32.0f), 2,
+            subbot::StepAdvance::PhysicsTick);
+        ImGui::SameLine();
+        holdButton("BACK", ImVec2(width, 32.0f), 3,
+            subbot::StepAdvance::None, true);
+        ImGui::EndDisabled();
+        ImGui::PopStyleVar();
+    }
+
+    ImGui::Text("Queued advances: %zu", s.advanceQueue.size());
+    if (s.seekActive) {
+        ImGui::TextColored(ImVec4(0.22f, 0.88f, 0.72f, 1.0f),
+            "SIMULATING  ->  %llu : %llu",
+            static_cast<unsigned long long>(s.seekTargetTick),
+            static_cast<unsigned long long>(s.seekTargetSubstep));
+        if (ImGui::SmallButton("CANCEL SEEK"))
+            subbot::physics::cancelSeek();
+    } else {
+        drawSubstepSearcher(layer);
+    }
 
     ImGui::Text("Substep: %llu / %llu",
         static_cast<unsigned long long>(s.stepperSubstepIndex),
@@ -420,10 +502,35 @@ void drawTrajectoryTab(PlayLayer* layer) {
         subbot::trajectory::simulator().invalidate();
 }
 
+void drawDisplayTab() {
+    auto& s = subbot::state();
+    ImGui::Text("DISPLAY & SCALE");
+    ImGui::TextDisabled("Adaptive scale follows the device's logical screen size.");
+    bool adaptive = s.uiAdaptiveScale;
+    if (ImGui::Checkbox("Adaptive UI scaling", &adaptive)) {
+        s.uiAdaptiveScale = adaptive;
+        subbot::saveSettings();
+    }
+
+    float scale = s.uiScale;
+    if (ImGui::SliderFloat("UI scale", &scale, 0.65f, 1.60f, "%.2fx")) {
+        s.uiScale = std::clamp(scale, 0.65f, 1.60f);
+        subbot::saveSettings();
+    }
+
+    if (ImGui::Button("RESET UI SCALE", ImVec2(-1.0f, 30.0f))) {
+        s.uiAdaptiveScale = true;
+        s.uiScale = 1.0f;
+        subbot::saveSettings();
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Sharp-corner layout. The compact in-level dock stays available when minimized.");
+}
+
 void drawMiniDock(PlayLayer* layer, float scale) {
     const auto display = ImGui::GetIO().DisplaySize;
     const float width = std::min(display.x - 16.0f, 620.0f * scale);
-    const float height = 108.0f * scale;
+    const float height = 88.0f * scale;
     ImGui::SetNextWindowPos(
         ImVec2(8.0f, display.y - height - 8.0f),
         ImGuiCond_Always
@@ -439,7 +546,7 @@ void drawMiniDock(PlayLayer* layer, float scale) {
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         const float available = ImGui::GetContentRegionAvail().x;
         const float buttonWidth = (available - spacing * 3.0f) / 4.0f;
-        const ImVec2 buttonSize(buttonWidth, 31.0f * scale);
+        const ImVec2 buttonSize(buttonWidth, 25.0f * scale);
 
         if (ImGui::Button("SUBBOT", buttonSize))
             g_panelOpen = true;
@@ -457,7 +564,7 @@ void drawMiniDock(PlayLayer* layer, float scale) {
 
         auto& s = subbot::state();
         const float thirdWidth = (available - spacing * 2.0f) / 3.0f;
-        const ImVec2 thirdSize(thirdWidth, 31.0f * scale);
+        const ImVec2 thirdSize(thirdWidth, 25.0f * scale);
         if (ImGui::Button(s.stepperEnabled ? "STEPPER ON" : "STEPPER OFF", thirdSize)) {
             if (s.stepperEnabled) {
                 s.stepperEnabled = false;
@@ -495,8 +602,7 @@ void drawPanel(PlayLayer* layer, float scale) {
     ImGui::SetNextWindowBgAlpha(0.97f);
 
     const auto flags = ImGuiWindowFlags_NoResize |
-        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-        ImGuiWindowFlags_NoScrollbar;
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
     if (ImGui::Begin("SUBBOT  /  PRECISION TOOLKIT", &g_panelOpen, flags)) {
         auto& s = subbot::state();
         ImGui::TextColored(ImVec4(0.38f, 0.84f, 1.0f, 1.0f), "SUBBOT");
@@ -529,6 +635,10 @@ void drawPanel(PlayLayer* layer, float scale) {
                 drawTrajectoryTab(layer);
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem("DISPLAY")) {
+                drawDisplayTab();
+                ImGui::EndTabItem();
+            }
             ImGui::EndTabBar();
         }
 
@@ -554,13 +664,30 @@ void drawPanel(PlayLayer* layer, float scale) {
     }
 }
 
+float deviceScale();
+
+float logicalAdaptiveScale() {
+    auto* director = CCDirector::sharedDirector();
+    if (!director) return 1.0f;
+    const auto size = director->getWinSize();
+    const float shortSide = std::min(size.width, size.height);
+    return shortSide > 0.0f
+        ? std::clamp(shortSide / 360.0f, 0.75f, 1.25f)
+        : 1.0f;
+}
+
 void draw() {
     auto& io = ImGui::GetIO();
-    const auto minDimension = std::max(1.0f, std::min(io.DisplaySize.x, io.DisplaySize.y));
-    // On mobile, imgui-cocos exposes a 400-unit short edge after frame scaling.
-    // Desktop keeps native pixels and grows only modestly in larger windows.
-    const float scale = std::clamp(minDimension / 400.0f, 0.78f, 1.15f);
-    if (std::abs(scale - g_lastScale) > 0.01f) {
+    const float backendScale = deviceScale();
+    if (std::abs(backendScale - g_lastDeviceScale) > 0.02f) {
+        ImGuiCocos::setFrameScale(backendScale);
+        g_lastDeviceScale = backendScale;
+    }
+
+    const auto& settings = subbot::state();
+    const float autoScale = settings.uiAdaptiveScale ? logicalAdaptiveScale() : 1.0f;
+    const float scale = std::clamp(autoScale * settings.uiScale, 0.65f, 1.80f);
+    if (std::abs(scale - g_lastScale) > 0.005f) {
         ImGui::GetStyle().ScaleAllSizes(scale / g_lastScale);
         io.FontGlobalScale = scale;
         g_lastScale = scale;
@@ -596,35 +723,35 @@ float deviceScale() {
 void setupStyle() {
     ImGui::StyleColorsDark();
     auto& style = ImGui::GetStyle();
-    style.WindowRounding = 14.0f;
-    style.ChildRounding = 10.0f;
-    style.FrameRounding = 8.0f;
-    style.PopupRounding = 10.0f;
-    style.ScrollbarRounding = 10.0f;
-    style.GrabRounding = 8.0f;
-    style.WindowPadding = ImVec2(14.0f, 12.0f);
-    style.FramePadding = ImVec2(10.0f, 9.0f);
-    style.ItemSpacing = ImVec2(9.0f, 8.0f);
-    style.ItemInnerSpacing = ImVec2(7.0f, 6.0f);
+    style.WindowRounding = 0.0f;
+    style.ChildRounding = 0.0f;
+    style.FrameRounding = 0.0f;
+    style.PopupRounding = 0.0f;
+    style.ScrollbarRounding = 0.0f;
+    style.GrabRounding = 0.0f;
+    style.WindowPadding = ImVec2(11.0f, 9.0f);
+    style.FramePadding = ImVec2(7.0f, 5.0f);
+    style.ItemSpacing = ImVec2(6.0f, 5.0f);
+    style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
     style.WindowBorderSize = 1.0f;
     style.FrameBorderSize = 1.0f;
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.025f, 0.045f, 0.075f, 0.97f);
-    style.Colors[ImGuiCol_ChildBg] = ImVec4(0.045f, 0.075f, 0.11f, 0.92f);
-    style.Colors[ImGuiCol_Border] = ImVec4(0.23f, 0.39f, 0.53f, 0.75f);
-    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.075f, 0.12f, 0.17f, 1.0f);
-    style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.12f, 0.22f, 0.31f, 1.0f);
-    style.Colors[ImGuiCol_FrameBgActive] = ImVec4(0.13f, 0.28f, 0.38f, 1.0f);
-    style.Colors[ImGuiCol_Button] = ImVec4(0.075f, 0.18f, 0.27f, 1.0f);
-    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.11f, 0.32f, 0.45f, 1.0f);
-    style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.13f, 0.42f, 0.54f, 1.0f);
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.025f, 0.040f, 0.060f, 0.98f);
+    style.Colors[ImGuiCol_ChildBg] = ImVec4(0.040f, 0.060f, 0.082f, 0.96f);
+    style.Colors[ImGuiCol_Border] = ImVec4(0.16f, 0.29f, 0.38f, 0.90f);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.055f, 0.085f, 0.11f, 1.0f);
+    style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.075f, 0.16f, 0.20f, 1.0f);
+    style.Colors[ImGuiCol_FrameBgActive] = ImVec4(0.07f, 0.22f, 0.24f, 1.0f);
+    style.Colors[ImGuiCol_Button] = ImVec4(0.055f, 0.13f, 0.17f, 1.0f);
+    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.07f, 0.22f, 0.27f, 1.0f);
+    style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.06f, 0.34f, 0.31f, 1.0f);
     style.Colors[ImGuiCol_Header] = ImVec4(0.07f, 0.24f, 0.34f, 1.0f);
     style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.10f, 0.34f, 0.46f, 1.0f);
     style.Colors[ImGuiCol_HeaderActive] = ImVec4(0.12f, 0.42f, 0.54f, 1.0f);
     style.Colors[ImGuiCol_Tab] = ImVec4(0.055f, 0.13f, 0.20f, 1.0f);
     style.Colors[ImGuiCol_TabHovered] = ImVec4(0.11f, 0.34f, 0.47f, 1.0f);
     style.Colors[ImGuiCol_TabSelected] = ImVec4(0.09f, 0.29f, 0.40f, 1.0f);
-    style.Colors[ImGuiCol_SliderGrab] = ImVec4(0.25f, 0.72f, 0.84f, 1.0f);
-    style.Colors[ImGuiCol_CheckMark] = ImVec4(0.38f, 0.88f, 0.80f, 1.0f);
+    style.Colors[ImGuiCol_SliderGrab] = ImVec4(0.18f, 0.72f, 0.74f, 1.0f);
+    style.Colors[ImGuiCol_CheckMark] = ImVec4(0.28f, 0.86f, 0.70f, 1.0f);
     style.Colors[ImGuiCol_Text] = ImVec4(0.88f, 0.93f, 0.98f, 1.0f);
     style.Colors[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.62f, 0.72f, 1.0f);
 }
@@ -632,7 +759,8 @@ void setupStyle() {
 } // namespace
 
 void initialize() {
-    ImGuiCocos::setFrameScale(deviceScale());
+    g_lastDeviceScale = deviceScale();
+    ImGuiCocos::setFrameScale(g_lastDeviceScale);
     ImGuiCocos::get()
         .setup([] { setupStyle(); })
         .draw([] { draw(); });
