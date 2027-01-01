@@ -53,7 +53,6 @@ struct Runtime {
 
     std::uint64_t recordStartStep = 0;
     std::uint64_t playbackStartStep = 0;
-    std::uint64_t physicsTick = 0;
     std::size_t playbackIndex = 0;
 
     std::uint64_t activePhysicsTick = 0;
@@ -78,7 +77,7 @@ inline Runtime& state() {
 }
 
 inline constexpr std::uint64_t kBasePhysicsRate = 240;
-inline constexpr std::uint32_t kMaxPlayerSubstepsPerTick = 128;
+inline constexpr std::uint32_t kMaxPlayerSubstepsPerTick = 32;
 inline constexpr std::size_t kMaxMacroEvents = 500000;
 inline constexpr std::size_t kMaxTrajectoryPoints = 96;
 
@@ -214,7 +213,7 @@ inline void saveMacro() {
 inline void startRecording(std::uint64_t currentStep) {
     auto& s = state();
     s.macro.clear();
-    s.recordStartStep = s.physicsTick;
+    s.recordStartStep = currentStep;
     s.recording = true;
     s.playing = false;
     s.playbackIndex = 0;
@@ -230,7 +229,7 @@ inline void startPlayback(std::uint64_t currentStep) {
     auto& s = state();
     s.recording = false;
     if (s.macro.empty()) loadSettings();
-    s.playbackStartStep = s.physicsTick;
+    s.playbackStartStep = currentStep;
     s.playbackIndex = 0;
     s.playing = !s.macro.empty();
 }
