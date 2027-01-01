@@ -160,19 +160,39 @@ bool SubbotPanel::init(float width, float height) {
 
     const float buttonHeight = std::clamp(height * (compact ? 0.060f : 0.074f), 22.f, 40.f);
     const float tabY = height * 0.545f;
-    const float tabW = width * 0.235f;
+    const float tabW = width * 0.182f;
+    const float tabXs[5] = {
+        width * 0.105f, width * 0.3025f, width * 0.5f,
+        width * 0.6975f, width * 0.895f
+    };
+    for (int i = 0; i < 5; ++i) m_tabCenters[i] = tabXs[i];
+    m_tabUnderlineY = tabY - buttonHeight * 0.72f;
+
     auto* tabMenu = CCMenu::create();
     if (!tabMenu) return false;
     tabMenu->setPosition({0.f, 0.f});
     m_mainLayer->addChild(tabMenu, 30);
-    addTextButton(tabMenu, "RECORD", width * 0.13f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "RECORD", tabXs[0], tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabBot));
-    addTextButton(tabMenu, "ASSIST", width * 0.375f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "ASSIST", tabXs[1], tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabAssist));
-    addTextButton(tabMenu, "STEP", width * 0.625f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "PREDICT", tabXs[2], tabY, tabW, buttonHeight,
+        menu_selector(SubbotPanel::onTabPrediction));
+    addTextButton(tabMenu, "STEP", tabXs[3], tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabStep));
-    addTextButton(tabMenu, "TOOLS", width * 0.87f, tabY, tabW, buttonHeight,
+    addTextButton(tabMenu, "TOOLS", tabXs[4], tabY, tabW, buttonHeight,
         menu_selector(SubbotPanel::onTabTools));
+
+    m_activeTabUnderline = CCLayerColor::create(
+        ccc4(166, 207, 255, 190),
+        tabW * 0.46f,
+        std::max(1.5f, 2.0f * m_fontScale)
+    );
+    if (m_activeTabUnderline) {
+        m_activeTabUnderline->setAnchorPoint({0.5f, 0.5f});
+        m_activeTabUnderline->setPosition({tabXs[0], m_tabUnderlineY});
+        m_mainLayer->addChild(m_activeTabUnderline, 35);
+    }
 
     for (auto& page : m_pages) {
         page = CCMenu::create();
@@ -254,24 +274,36 @@ bool SubbotPanel::init(float width, float height) {
     addTextButton(m_pages[1], "PAUSE / RUN", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onTogglePause));
 
+    // PREDICTION tab mirrors Silicate's trajectory settings card.
+    addTextButton(m_pages[2], "X TRAIL", leftX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleTrail));
+    addTextButton(m_pages[2], "LENGTH -", rightX, buttonY1, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onTrajectoryLengthDown));
+    addTextButton(m_pages[2], "LENGTH +", leftX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onTrajectoryLengthUp));
+    addTextButton(m_pages[2], "WIDTH -", rightX, buttonY2, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onTrajectoryWidthDown));
+    addTextButton(m_pages[2], "WIDTH +", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onTrajectoryWidthUp));
+
     // STEP tab.
-    addTextButton(m_pages[2], "> SUBSTEP", leftX, buttonY1, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "> SUBSTEP", leftX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onStepSubstep));
-    addTextButton(m_pages[2], "> FRAME", rightX, buttonY1, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "> FRAME", rightX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onStepFrame));
-    addTextButton(m_pages[2], "> PHYSICS TICK", leftX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "> PHYSICS TICK", leftX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onStepTick));
-    addTextButton(m_pages[2], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[3], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onBackstep));
 
     // TOOLS tab.
-    addTextButton(m_pages[3], "CURSOR -", leftX, buttonY1, buttonWidth, buttonHeight,
+    addTextButton(m_pages[4], "CURSOR -", leftX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorBack));
-    addTextButton(m_pages[3], "CURSOR +", rightX, buttonY1, buttonWidth, buttonHeight,
+    addTextButton(m_pages[4], "CURSOR +", rightX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorForward));
-    addTextButton(m_pages[3], "SUBSTEP -", leftX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[4], "SUBSTEP -", leftX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorSubBack));
-    addTextButton(m_pages[3], "SUBSTEP +", rightX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[4], "SUBSTEP +", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorSubForward));
     setPage(0);
 
@@ -305,14 +337,23 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     float buttonHeight,
     SEL_MenuHandler callback
 ) {
+    // Silicate-style glass buttons: low-alpha cool fill, soft sheen and
+    // a fine translucent edge instead of an opaque stretched sprite.
     auto* background = makeGlassPanel(
         {buttonWidth, buttonHeight},
-        ccc3(41, 65, 88),
-        225,
+        ccc3(190, 211, 241),
+        38,
         8.f
     );
     if (!background) return nullptr;
-    addGloss(background, buttonWidth, buttonHeight, 26.f);
+    addGloss(background, buttonWidth, buttonHeight, 20.f);
+    auto* edge = CCDrawNode::create();
+    if (edge) {
+        const auto border = ccc4f(0.88f, 0.93f, 1.0f, 0.18f);
+        edge->drawSegment({4.f, 1.f}, {buttonWidth - 4.f, 1.f}, 0.7f, border);
+        edge->drawSegment({4.f, buttonHeight - 1.f}, {buttonWidth - 4.f, buttonHeight - 1.f}, 0.7f, border);
+        background->addChild(edge, 4);
+    }
 
     auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
     if (!label) return nullptr;
@@ -331,15 +372,21 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
 }
 
 void SubbotPanel::setPage(int page) {
-    page = std::clamp(page, 0, 3);
-    for (int i = 0; i < 4; ++i)
+    page = std::clamp(page, 0, 4);
+    for (int i = 0; i < 5; ++i)
         if (m_pages[i]) m_pages[i]->setVisible(i == page);
+    if (m_activeTabUnderline) {
+        m_activeTabUnderline->setPosition({
+            m_tabCenters[page], m_tabUnderlineY
+        });
+    }
 }
 
 void SubbotPanel::onTabBot(CCObject*) { setPage(0); }
 void SubbotPanel::onTabAssist(CCObject*) { setPage(1); }
-void SubbotPanel::onTabStep(CCObject*) { setPage(2); }
-void SubbotPanel::onTabTools(CCObject*) { setPage(3); }
+void SubbotPanel::onTabPrediction(CCObject*) { setPage(2); }
+void SubbotPanel::onTabStep(CCObject*) { setPage(3); }
+void SubbotPanel::onTabTools(CCObject*) { setPage(4); }
 
 void SubbotPanel::refreshStatus() {
     if (!m_statusLabel) return;
@@ -351,11 +398,12 @@ void SubbotPanel::refreshStatus() {
     const auto status = fmt::format(
         "{}  |  CBF {}  |  TRAJ {}  |  STEP {}\n"
         "EVENTS {}  |  TICK {}  |  SUB {} / {}\n"
-        "SUB-FPS {}  |  64-BIT RANGE",
+        "SUB-FPS {}  |  PRED {:.2f}s / {:.2f}px",
         mode, s.cbfEnabled ? "ON" : "OFF",
         s.trajectoryEnabled ? "ON" : "OFF", stepper,
         s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
-        subdivisions, s.requestedSubFps
+        subdivisions, s.requestedSubFps,
+        s.trajectoryLength, s.trajectoryWidth
     );
     m_statusLabel->setString(status.c_str());
 }
@@ -440,6 +488,42 @@ void SubbotPanel::onToggleTrajectory(CCObject*) {
         s.prediction.clear();
         s.hasPreviousTrajectorySample = false;
     }
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onToggleTrail(CCObject*) {
+    auto& s = subbot::state();
+    s.trajectoryTrailEnabled = !s.trajectoryTrailEnabled;
+    if (!s.trajectoryTrailEnabled) s.trail.clear();
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onTrajectoryLengthDown(CCObject*) {
+    auto& s = subbot::state();
+    s.trajectoryLength = std::max(0.05, s.trajectoryLength - 0.05);
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onTrajectoryLengthUp(CCObject*) {
+    auto& s = subbot::state();
+    s.trajectoryLength = std::min(5.0, s.trajectoryLength + 0.05);
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onTrajectoryWidthDown(CCObject*) {
+    auto& s = subbot::state();
+    s.trajectoryWidth = std::max(0.5, s.trajectoryWidth - 0.25);
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onTrajectoryWidthUp(CCObject*) {
+    auto& s = subbot::state();
+    s.trajectoryWidth = std::min(8.0, s.trajectoryWidth + 0.25);
     subbot::saveSettings();
     refreshStatus();
 }
