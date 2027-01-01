@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -57,7 +58,7 @@ struct Runtime {
     // into a single pending flag before the next GD scheduler update.
     std::deque<StepAdvance> advanceQueue;
     std::uint32_t holdRepeatRate = 30; // actions per second while held
-    std::uint32_t holdRepeatDelayMs = 180;
+    std::uint32_t holdRepeatDelayMs = 500;
 
     bool hitboxesEnabled = true;
     bool hitboxTrailEnabled = false;
@@ -159,10 +160,10 @@ inline void loadSettings() {
         mod->getSavedValue<double>("trajectory-width", 2.2), 0.5, 8.0
     );
     s.holdRepeatRate = std::clamp<std::uint32_t>(
-        mod->getSavedValue<std::uint32_t>("stepper-hold-rate", 30), 1, 1000
+        mod->getSavedValue<std::uint32_t>("stepper-hold-rate", 30), 1, 240
     );
     s.holdRepeatDelayMs = std::clamp<std::uint32_t>(
-        mod->getSavedValue<std::uint32_t>("stepper-hold-delay-ms", 500), 0, 5000
+        mod->getSavedValue<std::uint32_t>("stepper-hold-delay-ms", 500), 0, 2000
     );
     s.hitboxesEnabled = mod->getSavedValue<bool>("hitboxes-enabled", true);
     s.hitboxTrailEnabled = mod->getSavedValue<bool>("hitbox-trail-enabled", false);
