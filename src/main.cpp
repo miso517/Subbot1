@@ -289,34 +289,11 @@ void buildStepQueue(
         std::vector<Boundary> boundaries;
         boundaries.reserve(8);
 
-        // Touches received while paused are delivered at the start of the
-        // next explicit manual advance, never against the frozen game state.
-        if (tickIndex == 0 && allowFirstFrame && !pausedTouchInputs.empty()) {
-            // Keep a tap's DOWN and UP edges on separate explicit advances.
-            // This gives PlayerObject one real physics update with the button
-            // held instead of cancelling the two edges in the same substep.
-            const auto touchInput = pausedTouchInputs.front();
-            pausedTouchInputs.erase(pausedTouchInputs.begin());
-            addBoundary(boundaries, 0.0,
-                manualSubstep ? segmentIndex + 1 : 1, &touchInput);
+        // Paused touch edges are re-injected through PlayLayer::pushButton /
+        // releaseButton by the scheduler immediately before this update. They
+        // are therefore processed by GD's own queued-button/CBF path here,
+        // rather than becoming a late PlayerObject call after processCommands.
 
-            // Paused input is captured before the normal recording path can
-            // observe it, so store it here at the exact requested substep.
-            if (s.recording && firstTick >= s.recordStartStep &&
-                s.macro.size() < subbot::kMaxMacroEvents) {
-                const double timelineFraction = manualSubstep
-                    ? static_cast<double>(segmentIndex) /
-                        static_cast<double>(totalSubdivisions)
-                    : 0.0;
-                s.macro.push_back({
-                    firstTick - s.recordStartStep,
-                    timelineFraction,
-                    touchInput.button,
-                    touchInput.player2,
-                    touchInput.down
-                });
-            }
-        }
 
         // The configured Sub-FPS count is advanced one subdivision at a time.
         // Do not preallocate or iterate across all subdivisions here.
@@ -560,15 +537,32 @@ class $modify(SubbotScheduler, CCScheduler) {
         currentFrameTime = getCurrentTimestamp();
         ++s.renderedFrames;
 
-        if (s.stepperEnabled && s.stepperPaused &&
-            s.pendingAdvance == subbot::StepAdvance::None) {
-            lastFrameTime = currentFrameTime;
-            inputVector.clear();
-            stepQueue.clear();
-            pendingInputs.clear();
-            firstFrame = true;
-            skipUpdate = true;
-            if (auto* layer = PlayLayer::get()) layer->m_queuedButtons.clear();
+        auto* playLayer = PlayLayer::get();
+        if (s.stepperEnabled && s.stepperPaused) {
+            if (s.pendingAdvance == subbot::StepAdvance::None) {
+                lastFrameTime = currentFrameTime;
+                inputVector.clear();
+                stepQueue.clear();
+                pendingInputs.clear();
+                firstFrame = true;
+                skipUpdate = true;
+                if (playLayer) playLayer->m_queuedButtons.clear();
+            } else if (playLayer && !pausedTouchInputs.empty()) {
+                // Match Echo's stepper input semantics: preserve the normal
+                // PlayLayer input path, but inject one queued edge immediately
+                // before the one real scheduler update that advances physics.
+                // Jump is GD button 0 at the PlayLayer API (PlayerButton::Jump
+                // is 1 in handleButton/CBF commands).
+                const auto input = pausedTouchInputs.front();
+                pausedTouchInputs.erase(pausedTouchInputs.begin());
+                s.injecting = true;
+                if (input.down) {
+                    playLayer->pushButton(input.button - 1, input.player2);
+                } else {
+                    playLayer->releaseButton(input.button - 1, input.player2);
+                }
+                s.injecting = false;
+            }
         }
 
         CCScheduler::update(dt);
