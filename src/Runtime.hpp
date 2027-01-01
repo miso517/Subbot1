@@ -38,8 +38,7 @@ struct TrajectorySample {
 };
 
 struct Runtime {
-    // The requested value is stored as uint64_t. Execution is deliberately
-    // capped separately so UINT64_MAX cannot lock up a mobile device.
+    // Full unsigned 64-bit Sub-FPS range; the stepper advances one subdivision on demand.
     std::uint64_t requestedSubFps = 240;
     bool cbfEnabled = true;
     bool trajectoryEnabled = true;
@@ -74,7 +73,6 @@ struct Runtime {
     core::FrameSubstep displayedCursor{};
     std::uint64_t renderedFrames = 0;
     std::uint64_t executedSubsteps = 0;
-    bool rateCapped = false;
 };
 
 inline Runtime& state() {
@@ -83,22 +81,17 @@ inline Runtime& state() {
 }
 
 inline constexpr std::uint64_t kBasePhysicsRate = 240;
-inline constexpr std::uint32_t kMaxPlayerSubstepsPerTick = 32;
 inline constexpr std::size_t kMaxMacroEvents = 500000;
 inline constexpr std::size_t kMaxTrajectoryPoints = 96;
 
 // One simulated 240 Hz physics tick is divided into ceil(SubFPS / 240)
-// player-update segments. Values above the safe mobile execution ceiling
-// remain accepted and visible but are capped at runtime.
-inline std::uint32_t substepsPerPhysicsTick() {
+// subdivisions. The full count is never expanded into a queue: each manual
+// advance executes only the requested next subdivision.
+inline std::uint64_t substepsPerPhysicsTick() {
     const auto rate = state().requestedSubFps;
     const auto whole = rate / kBasePhysicsRate;
     const auto rounded = whole + static_cast<std::uint64_t>(rate % kBasePhysicsRate != 0);
-    const auto wanted = std::max<std::uint64_t>(1, rounded);
-    state().rateCapped = wanted > kMaxPlayerSubstepsPerTick;
-    return static_cast<std::uint32_t>(
-        std::min<std::uint64_t>(wanted, kMaxPlayerSubstepsPerTick)
-    );
+    return std::max<std::uint64_t>(1, rounded);
 }
 
 inline bool parseUnsigned(std::string_view value, std::uint64_t& out) {
