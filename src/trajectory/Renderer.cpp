@@ -28,12 +28,8 @@ Renderer* Renderer::create(PlayLayer* layer) {
     // Attach the DrawNode to that exact layer so rendering uses the same
     // coordinates as the hidden simulation players and level objects.
     cocos2d::CCNode* parent = layer->m_objectLayer;
-    if (!parent && layer->m_debugDrawNode)
-        parent = layer->m_debugDrawNode->getParent();
-    if (!parent && layer->m_player1)
-        parent = layer->m_player1->getParent();
     if (!parent) {
-        log::warn("Subbot trajectory: no valid level render parent");
+        log::warn("Subbot trajectory: m_objectLayer is not ready");
         return nullptr;
     }
 
@@ -52,8 +48,8 @@ Renderer* Renderer::create(PlayLayer* layer) {
     renderer->m_parent = parent;
     renderer->m_objectLayer = layer->m_objectLayer;
     // Render above all level objects while remaining under PlayLayer's HUD.
-    renderer->m_parent->addChild(renderer->m_node, 100000);
-    log::info("Subbot trajectory renderer attached to level layer");
+    renderer->m_parent->addChild(renderer->m_node, 100008);
+    log::info("Subbot trajectory renderer attached to m_objectLayer");
     return renderer;
 }
 
@@ -79,6 +75,21 @@ void Renderer::syncToObjectLayer() {
     m_node->setAdditionalTransform(
         CCAffineTransformConcat(objectToWorld, worldToParent)
     );
+}
+
+void Renderer::attach(PlayLayer* layer) {
+    if (!m_node || !layer || !layer->m_objectLayer) return;
+
+    auto* objectLayer = layer->m_objectLayer;
+    m_parent = objectLayer;
+    m_objectLayer = objectLayer;
+
+    if (m_node->getParent() != objectLayer) {
+        m_node->removeFromParent();
+        objectLayer->addChild(m_node, 100008);
+    }
+    m_node->setPosition({0.f, 0.f});
+    m_node->setVisible(true);
 }
 
 void Renderer::clear() {
@@ -120,6 +131,34 @@ CCRect Renderer::convertPlayerRect(PlayerObject* player, CCRect rect) const {
     return CCRect(minX, minY, maxX - minX, maxY - minY);
 }
 
+static void drawThickSegment(CCDrawNode* node, CCPoint from, CCPoint to,
+                             float width, ccColor4F color) {
+    if (!node) return;
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+    const float length = std::sqrt(dx * dx + dy * dy);
+    const float half = std::max(0.25f, width * 0.5f);
+    if (length <= 1.0e-4f) {
+        node->drawCircle(from, half, color, 0.0f, color, 16);
+        return;
+    }
+
+    const float nx = -dy / length * half;
+    const float ny = dx / length * half;
+    const std::array<CCPoint, 4> quad = {
+        CCPoint{from.x + nx, from.y + ny},
+        CCPoint{to.x + nx, to.y + ny},
+        CCPoint{to.x - nx, to.y - ny},
+        CCPoint{from.x - nx, from.y - ny}
+    };
+    // Filled polygons are the same proven CCDrawNode primitive used by the
+    // live hitbox overlay; avoid depending on thin GL line rasterization.
+    node->drawPolygon(
+        quad.data(), static_cast<unsigned int>(quad.size()),
+        color, 0.0f, color
+    );
+}
+
 static void drawRect(CCDrawNode* node, CCRect const& rect, ccColor4F color, float width) {
     node->drawRect(rect, {0.0, 0.0, 0.0, 0.0}, width, color);
 }
@@ -156,7 +195,7 @@ void Renderer::draw(
     if (!m_node) return;
     if (m_parent && m_node->getParent() != m_parent) {
         m_node->removeFromParent();
-        m_parent->addChild(m_node, 100003);
+        m_parent->addChild(m_node, 100008);
     }
     syncToObjectLayer();
     m_node->clear();
@@ -170,21 +209,25 @@ void Renderer::draw(
             path.color.r, path.color.g, path.color.b, path.color.a * 0.20f
         );
         if (m_merged.size() == 1) {
-            m_node->drawSegment(
-                m_merged[0], m_merged[0], path.width * 2.8f, glow
+            m_node->drawCircle(
+                m_merged[0], path.width * 1.4f, glow, 0.0f, glow, 16
             );
-            m_node->drawSegment(m_merged[0], m_merged[0], path.width, path.color);
+            m_node->drawCircle(
+                m_merged[0], path.width * 0.5f, path.color, 0.0f, path.color, 16
+            );
         } else {
             // Silicate's line renderer is outline-only. Render a diffuse outer
             // pass first, then the crisp core pass for better contrast.
             for (size_t i = 1; i < m_merged.size(); i++) {
-                m_node->drawSegment(
-                    m_merged[i - 1], m_merged[i], path.width * 2.8f, glow
+                drawThickSegment(
+                    m_node, m_merged[i - 1], m_merged[i],
+                    path.width * 2.8f, glow
                 );
             }
             for (size_t i = 1; i < m_merged.size(); i++) {
-                m_node->drawSegment(
-                    m_merged[i - 1], m_merged[i], path.width, path.color
+                drawThickSegment(
+                    m_node, m_merged[i - 1], m_merged[i],
+                    path.width, path.color
                 );
             }
             const auto endpoint = m_merged.back();
