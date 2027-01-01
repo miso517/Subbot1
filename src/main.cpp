@@ -635,14 +635,13 @@ class $modify(SubbotScheduler, CCScheduler) {
             }
         }
 
-        // The native scheduler gets one real-time update. Any additional
-        // queued hold repeats are run through zero-delta scheduler passes:
-        // each pass consumes exactly one queued manual advance, while menus,
-        // particles and other timed nodes do not receive extra elapsed time.
+        // The native scheduler gets one real-time update. Additional held
+        // advances run through bounded zero-delta passes: each consumes one
+        // manual physics step without advancing menus, particles or timers.
         CCScheduler::update(dt);
         if (s.stepperEnabled && s.stepperPaused) {
             for (std::uint32_t extra = 0;
-                 extra < 12 && !s.advanceQueue.empty();
+                 extra < 96 && !s.advanceQueue.empty();
                  ++extra) {
                 CCScheduler::update(0.0f);
             }
