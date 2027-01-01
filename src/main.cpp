@@ -9,6 +9,7 @@
 #include <Geode/binding/CheckpointObject.hpp>
 
 #include "Runtime.hpp"
+#include "HoldRepeatMenuItem.hpp"
 #include "SubbotPanel.hpp"
 #include "trajectory/Renderer.hpp"
 
@@ -970,7 +971,8 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             const float hudY = win.height - (buttonHeight * 0.5f + 8.f * sx);
             const float startX = buttonWidth * 0.5f + 5.f * sx;
             const float gap = 54.f * sx;
-            auto addHud = [&](const char* text, float x, SEL_MenuHandler callback) {
+            auto addHud = [&](const char* text, float x, SEL_MenuHandler callback,
+                               bool repeatOnHold = false) {
                 auto* glass = geode::NineSlice::create(
                     "GJ_square01.png",
                     cocos2d::CCRect{},
@@ -1000,14 +1002,18 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 label->setPosition({buttonWidth * 0.5f, buttonHeight * 0.5f});
                 glass->addChild(label, 4);
 
-                auto* item = CCMenuItemSpriteExtra::create(glass, this, callback);
+                CCMenuItemSpriteExtra* item = repeatOnHold
+                    ? static_cast<CCMenuItemSpriteExtra*>(
+                        HoldRepeatMenuItem::create(glass, this, callback)
+                    )
+                    : CCMenuItemSpriteExtra::create(glass, this, callback);
                 if (!item) return;
                 item->setPosition({x, hudY});
                 hudMenu->addChild(item);
             };
             addHud("SB", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
-            addHud(">SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep));
-            addHud(">FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame));
+            addHud(">SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep), true);
+            addHud(">FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame), true);
             addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack));
             addHud("X STEP", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
             addHud("X TRJ", startX + gap * 5, menu_selector(SubbotPlayLayer::onHudTrajectory));
