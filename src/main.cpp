@@ -214,6 +214,7 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
                         0.0, static_cast<double>(subdivisions)
                     )), &input);
             }
+            if (s.playbackIndex >= s.macro.size()) s.playing = false;
         }
 
         std::stable_sort(boundaries.begin(), boundaries.end(),
@@ -300,6 +301,8 @@ Step popStepQueue() {
     pendingFraction = result.fraction;
     pendingSubstep = result.substep;
     s.activeSubstep = result.substep;
+    s.displayedCursor.frame = result.tick;
+    s.displayedCursor.substep = result.substep;
     ++s.executedSubsteps;
     return result;
 }
