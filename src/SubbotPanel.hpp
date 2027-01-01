@@ -15,6 +15,10 @@ private:
         cocos2d::SEL_MenuHandler
     );
     void refreshStatus();
+    void setPage(int page);
+    void onTabBot(cocos2d::CCObject*);
+    void onTabStep(cocos2d::CCObject*);
+    void onTabTools(cocos2d::CCObject*);
     void onSubFpsChanged(std::string const&);
     void onRecord(cocos2d::CCObject*);
     void onStop(cocos2d::CCObject*);
@@ -36,4 +40,5 @@ private:
     geode::TextInput* m_subFpsInput = nullptr;
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
     float m_fontScale = 0.5f;
+    cocos2d::CCMenu* m_pages[3] = {nullptr, nullptr, nullptr};
 };
