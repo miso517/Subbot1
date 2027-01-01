@@ -220,7 +220,7 @@ void drawSubstepSearcher(PlayLayer* layer) {
     auto& s = subbot::state();
     ImGui::Spacing();
     ImGui::SeparatorText("SUBSTEP SEARCH");
-    ImGui::TextDisabled("Fast-forward the real 2.2091 physics pipeline to an exact cursor.");
+    ImGui::TextDisabled("Fast-forward real 2.2091 physics. Recording/playback stops during the search.");
 
     if (!layer) {
         ImGui::TextDisabled("Enter a level to search physics substeps.");
