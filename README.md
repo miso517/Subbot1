@@ -15,7 +15,7 @@ An Android Geometry Dash macro bot and precision-physics toolkit for **Geometry 
 
 The maximum accepted Sub-FPS value is a configuration limit, **not** a promise that the phone will execute that many physics updates. Actual subdivisions are capped at **32 per 240 Hz game tick** to keep accidental huge values from freezing the game. The UI reports when the requested rate is capped.
 
-The stepper's `STEP TICK` advances one 240 Hz game physics tick; the configured Sub-FPS subdivisions for that tick execute together. `CURSOR -F` and `CURSOR +F` move the displayed inspection cursor; they do not rewind the simulation. Rewinding safely requires complete snapshots of player, trigger, object, RNG, and level state.
+The stepper's `STEP TICK` advances one 240 Hz game physics tick; the configured Sub-FPS subdivisions for that tick execute together. `CURSOR ±TICK` and `CURSOR ±SUB` move a zero-based inspection cursor through physics ticks and subdivisions; they do not rewind or advance the simulation. A true one-substep-at-a-time simulation pause is not implemented yet. Rewinding safely requires complete snapshots of player, trigger, object, RNG, and level state.
 
 The amber trajectory is a local kinematic estimate based on recent player motion. It does not simulate collisions, portals, moving objects, triggers, or game-mode changes and must not be treated as a guaranteed safe path.
 
