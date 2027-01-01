@@ -409,6 +409,10 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
 
     auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
     if (!label) return nullptr;
+    const std::string buttonText(text);
+    if (buttonText == "X STEPPER") m_stepperToggleLabel = label;
+    else if (buttonText == "X TRAJECTORY") m_trajectoryToggleLabel = label;
+    else if (buttonText == "X CBF") m_cbfToggleLabel = label;
     label->setColor(ccc3(228, 241, 253));
     const float fit = (buttonWidth * 0.86f) /
         std::max(1.f, label->getContentSize().width);
@@ -458,6 +462,24 @@ void SubbotPanel::refreshStatus() {
         s.trajectoryLength, s.trajectoryWidth
     );
     m_statusLabel->setString(status.c_str());
+
+    // Make the toggles explicit. The old "X STEP" wording was easy to
+    // mistake for a button icon and the recording shows the stepper stayed OFF.
+    if (m_stepperToggleLabel) {
+        m_stepperToggleLabel->setString(s.stepperEnabled ? "STEPPER ON" : "STEPPER OFF");
+        m_stepperToggleLabel->setColor(s.stepperEnabled
+            ? ccc3(150, 255, 205) : ccc3(228, 241, 253));
+    }
+    if (m_trajectoryToggleLabel) {
+        m_trajectoryToggleLabel->setString(s.trajectoryEnabled ? "TRAJECTORY ON" : "TRAJECTORY OFF");
+        m_trajectoryToggleLabel->setColor(s.trajectoryEnabled
+            ? ccc3(150, 225, 255) : ccc3(228, 241, 253));
+    }
+    if (m_cbfToggleLabel) {
+        m_cbfToggleLabel->setString(s.cbfEnabled ? "CBF ON" : "CBF OFF");
+        m_cbfToggleLabel->setColor(s.cbfEnabled
+            ? ccc3(150, 255, 205) : ccc3(228, 241, 253));
+    }
 }
 
 void SubbotPanel::onSubFpsChanged(std::string const& value) {
