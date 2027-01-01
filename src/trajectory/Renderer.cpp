@@ -70,15 +70,14 @@ Renderer::~Renderer() {
 void Renderer::syncToObjectLayer() {
     if (!m_node) return;
     m_node->setPosition({0.f, 0.f});
-    if (!m_objectLayer || !m_parent || m_parent == m_objectLayer) {
-        m_node->setAdditionalTransform(cocos2d::CCAffineTransformIdentity);
-        return;
-    }
+    // The normal path attaches directly to m_objectLayer, so identity is
+    // implicit and no Cocos additional-transform state is required.
+    if (!m_objectLayer || !m_parent || m_parent == m_objectLayer) return;
 
     const auto objectToWorld = m_objectLayer->nodeToWorldTransform();
     const auto worldToParent = m_parent->worldToNodeTransform();
     m_node->setAdditionalTransform(
-        cocos2d::CCAffineTransformConcat(objectToWorld, worldToParent)
+        CCAffineTransformConcat(objectToWorld, worldToParent)
     );
 }
 
