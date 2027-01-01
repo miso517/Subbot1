@@ -43,8 +43,8 @@ This mod changes gameplay timing and is intended for practice, testing, and offl
 
 ## Credits and licenses
 
-Subbot1 is licensed under the MIT License; see [LICENSE](LICENSE).
+Subbot1 is distributed under the GNU General Public License v3.0; see [LICENSE](LICENSE). The original CBF-derived portions retain their MIT attribution in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The input-timing and substep-queue design is adapted from the MIT-licensed [Click Between Frames](https://github.com/theyareonit/Click-Between-Frames) project by theyareonit. Attribution and license text are included in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The xdBot interface and Silicate's panel organization were used as design references only; their UI source is not copied. Silicate upstream and Felinium are GPL-3.0, while this project remains MIT. Their physics/trajectory code is therefore not copied into this repository. The current amber prediction is an independent kinematic estimate, not a full Silicate trajectory port.
+Silicate's trajectory path/renderer module is adapted into Subbot1 under GPL-3.0. The fake-player physics simulator and collision/trigger hooks are not yet fully ported, so the amber prediction remains a local kinematic estimate and the projected player box is not a collision-derived death box. Silicate's Tabby/ImGui interface depends on a Win32 window hook; Android uses a native Cocos/Geode adaptation of its design instead of that Windows backend.
