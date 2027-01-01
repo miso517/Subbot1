@@ -1350,11 +1350,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
 
         g_trajectoryRenderer->draw(
             paths,
-            subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom),
-            this,
-            false,
-            false,
-            dt
+            subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom)
         );
     }
 };
