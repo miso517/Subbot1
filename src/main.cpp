@@ -1094,7 +1094,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             addHud("SB", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
             addHud(">SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep), true);
             addHud(">FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame), true);
-            addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack));
+            addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack), true);
             addHud("X STEP", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
             addHud("X TRJ", startX + gap * 5, menu_selector(SubbotPlayLayer::onHudTrajectory));
             addHud("X CBF", startX + gap * 6, menu_selector(SubbotPlayLayer::onHudCBF));
