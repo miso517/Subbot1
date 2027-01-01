@@ -16,6 +16,7 @@
 #include "trajectory/Simulator.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -28,6 +29,57 @@ using namespace geode::prelude;
 
 namespace {
 std::unique_ptr<subbot::trajectory::Renderer> g_trajectoryRenderer;
+
+cocos2d::CCDrawNode* makeHudGlassSurface(
+    float width,
+    float height,
+    cocos2d::ccColor4F fill
+) {
+    auto* node = cocos2d::CCDrawNode::create();
+    if (!node) return nullptr;
+    node->setContentSize({width, height});
+    node->setAnchorPoint({0.5f, 0.5f});
+    node->disableDrawArea();
+
+    const float radius = std::min(12.f, std::min(width, height) * 0.28f);
+    constexpr int segmentsPerCorner = 7;
+    std::array<cocos2d::CCPoint, segmentsPerCorner * 4> vertices{};
+    const cocos2d::CCPoint centers[4] = {
+        {radius, radius},
+        {width - radius, radius},
+        {width - radius, height - radius},
+        {radius, height - radius}
+    };
+    const float starts[4] = {180.f, 270.f, 0.f, 90.f};
+    std::size_t index = 0;
+    for (int corner = 0; corner < 4; ++corner) {
+        for (int step = 0; step < segmentsPerCorner; ++step) {
+            const float angle = CC_DEGREES_TO_RADIANS(
+                starts[corner] + 90.f * step /
+                    static_cast<float>(segmentsPerCorner - 1)
+            );
+            vertices[index++] = {
+                centers[corner].x + std::cos(angle) * radius,
+                centers[corner].y + std::sin(angle) * radius
+            };
+        }
+    }
+
+    node->drawPolygon(
+        vertices.data(),
+        static_cast<unsigned int>(vertices.size()),
+        fill,
+        0.85f,
+        ccc4f(0.79f, 0.91f, 1.0f, 0.34f)
+    );
+    node->drawSegment(
+        {radius + 5.f, height - 2.5f},
+        {width - radius - 5.f, height - 2.5f},
+        1.0f,
+        ccc4f(0.96f, 0.99f, 1.0f, 0.24f)
+    );
+    return node;
+}
 }
 
 namespace subbot::physics {
@@ -1014,6 +1066,13 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         (void)subbot::physics::stepBackward(PlayLayer::get());
     }
 
+    void onHudHitboxes(CCObject*) {
+        auto& s = subbot::state();
+        s.hitboxesEnabled = !s.hitboxesEnabled;
+        if (!s.hitboxesEnabled) s.hitboxTrailEnabled = false;
+        subbot::saveSettings();
+    }
+
     void onHudToggle(CCObject*) {
         auto& s = subbot::state();
         s.stepperEnabled = !s.stepperEnabled;
@@ -1072,62 +1131,51 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             this->m_clickOnSteps = false;
         }
 
-        // Always-visible glass touch controls let the player step while the
-        // panel is closed. Each has a generous hit target and scales with the
-        // logical screen width instead of relying on tiny text-only buttons.
+        // Native Cocos version of Silicate's glass dock. Six large controls
+        // wrap on portrait displays and stay in one row on landscape screens.
         const auto win = CCDirector::sharedDirector()->getWinSize();
+        const float sx = std::clamp(win.width / 780.f, 0.80f, 1.05f);
+        const bool compact = win.width < 660.f || win.width < win.height * 1.20f;
+        const int columns = compact ? 3 : 6;
+        const int rows = compact ? 2 : 1;
+        const float buttonWidth = (compact ? 78.f : 84.f) * sx;
+        const float buttonHeight = 42.f * sx;
+        const float gap = 7.f * sx;
+        const float margin = 9.f * sx;
+        const float rowWidth = columns * buttonWidth + (columns - 1) * gap;
+        const float dockWidth = rowWidth + margin * 2.f;
+        const float dockHeight = rows * buttonHeight + (rows - 1) * gap + margin * 2.f;
+        const float dockTop = win.height - 7.f * sx;
+
+        auto* dock = makeHudGlassSurface(
+            dockWidth, dockHeight,
+            ccc4f(0.035f, 0.065f, 0.105f, 0.78f)
+        );
+        if (dock) {
+            dock->setID("subbot-hud-glass-dock");
+            dock->setPosition({win.width * 0.5f, dockTop - dockHeight * 0.5f});
+            this->addChild(dock, 9998);
+        }
+
         auto* hudMenu = CCMenu::create();
         if (hudMenu) {
             hudMenu->setPosition({0.f, 0.f});
             hudMenu->setID("subbot-hud-menu");
-            const float sx = std::clamp(win.width / 560.f, 0.55f, 1.0f);
-            const float buttonWidth = 68.f * sx;
-            const float buttonHeight = 42.f * sx;
-            const float gap = 78.f * sx;
-            const float rowWidth = buttonWidth + gap * 6.f;
-            const float hudY = win.height - (buttonHeight * 0.5f + 9.f * sx);
-            const float startX = (win.width - rowWidth) * 0.5f + buttonWidth * 0.5f;
-            auto addHud = [&](const char* text, float x, SEL_MenuHandler callback,
-                               bool repeatOnHold = false) {
-                auto* glass = geode::NineSlice::create(
-                    "GJ_square01.png",
-                    cocos2d::CCRect{},
-                    {8.f, 8.f, 8.f, 8.f}
-                );
+            auto addHud = [&](int index, const char* text,
+                              SEL_MenuHandler callback,
+                              bool repeatOnHold,
+                              cocos2d::ccColor4F fill) {
+                auto* glass = makeHudGlassSurface(buttonWidth, buttonHeight, fill);
                 if (!glass) return;
-                glass->setContentSize({buttonWidth, buttonHeight});
-                glass->setColor(ccc3(30, 52, 74));
-                glass->setOpacity(222);
-
-                auto* shine = CCLayerColor::create(
-                    ccc4(225, 244, 255, 25),
-                    buttonWidth - 8.f * sx,
-                    buttonHeight * 0.30f
-                );
-                if (shine) {
-                    shine->setPosition({4.f * sx, buttonHeight * 0.62f});
-                    glass->addChild(shine, 2);
-                }
 
                 auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
                 if (!label) return;
-                label->setColor(ccc3(230, 242, 255));
-                const float fit = (buttonWidth * 0.88f) /
+                label->setColor(ccc3(236, 246, 255));
+                const float fit = (buttonWidth * 0.84f) /
                     std::max(1.f, label->getContentSize().width);
-                label->setScale(std::min(0.40f * sx, fit));
+                label->setScale(std::min(0.43f * sx, fit));
                 label->setPosition({buttonWidth * 0.5f, buttonHeight * 0.5f});
                 glass->addChild(label, 4);
-
-                auto* outline = CCDrawNode::create();
-                if (outline) {
-                    outline->drawRect(
-                        cocos2d::CCRect(1.f, 1.f, buttonWidth - 2.f, buttonHeight - 2.f),
-                        ccc4f(0.f, 0.f, 0.f, 0.f),
-                        0.85f,
-                        ccc4f(0.78f, 0.90f, 1.f, 0.48f)
-                    );
-                    glass->addChild(outline, 5);
-                }
 
                 CCMenuItemSpriteExtra* item = repeatOnHold
                     ? static_cast<CCMenuItemSpriteExtra*>(
@@ -1135,19 +1183,42 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                     )
                     : CCMenuItemSpriteExtra::create(glass, this, callback);
                 if (!item) return;
-                item->setPosition({x, hudY});
+
+                const int row = index / columns;
+                const int column = index % columns;
+                const float x = win.width * 0.5f - rowWidth * 0.5f +
+                    buttonWidth * 0.5f + column * (buttonWidth + gap);
+                const float y = dockTop - margin - buttonHeight * 0.5f -
+                    row * (buttonHeight + gap);
+                item->setPosition({x, y});
                 hudMenu->addChild(item);
             };
-            addHud("MENU", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
-            addHud("SUBSTEP", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep), true);
-            addHud("FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame), true);
-            addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack), true);
-            addHud("STEP", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
-            addHud("TRJ", startX + gap * 5, menu_selector(SubbotPlayLayer::onHudTrajectory));
-            addHud("CBF", startX + gap * 6, menu_selector(SubbotPlayLayer::onHudCBF));
+
+            addHud(0, "MENU",
+                menu_selector(SubbotPlayLayer::onSubbotButton), false,
+                ccc4f(0.13f, 0.22f, 0.34f, 0.95f));
+            addHud(1, "BACK",
+                menu_selector(SubbotPlayLayer::onHudBack), true,
+                ccc4f(0.21f, 0.17f, 0.30f, 0.95f));
+            addHud(2, "SUBSTEP",
+                menu_selector(SubbotPlayLayer::onHudSubstep), true,
+                ccc4f(0.08f, 0.27f, 0.42f, 0.96f));
+            addHud(3, "FRAME",
+                menu_selector(SubbotPlayLayer::onHudFrame), true,
+                ccc4f(0.08f, 0.30f, 0.38f, 0.96f));
+            addHud(4, "STEP",
+                menu_selector(SubbotPlayLayer::onHudToggle), false,
+                s.stepperEnabled
+                    ? ccc4f(0.10f, 0.38f, 0.28f, 0.96f)
+                    : ccc4f(0.14f, 0.24f, 0.33f, 0.96f));
+            addHud(5, "HITBOX",
+                menu_selector(SubbotPlayLayer::onHudHitboxes), false,
+                s.hitboxesEnabled
+                    ? ccc4f(0.25f, 0.22f, 0.43f, 0.96f)
+                    : ccc4f(0.14f, 0.21f, 0.30f, 0.96f));
             this->addChild(hudMenu, 10000);
         }
-        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
+                if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         return true;
     }
 
