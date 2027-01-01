@@ -40,6 +40,12 @@ int main() {
     assert(maxRateDelta > 0.0);
     assert(std::isfinite(maxRateDelta));
     assert(manualSubstepDelta(std::numeric_limits<double>::infinity(), 4) == 0.0);
+    assert(resolveFrameDelta(0.0, maxRateDelta, true) == maxRateDelta);
+    assert(resolveFrameDelta(0.0, maxRateDelta, false) == 0.0);
+    assert(resolveFrameDelta(1.0 / 60.0, 0.0, false) == 1.0 / 60.0);
+    assert(resolveFrameDelta(
+        1.0 / 60.0, std::numeric_limits<double>::quiet_NaN(), true
+    ) == 1.0 / 60.0);
 
     FrameSubstep cursor{7, 9};
     assert(advance(cursor, 1, 10));
