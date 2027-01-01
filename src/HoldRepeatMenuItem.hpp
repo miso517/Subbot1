@@ -11,7 +11,7 @@ public:
         cocos2d::CCNode* sprite,
         cocos2d::CCObject* target,
         cocos2d::SEL_MenuHandler callback,
-        float repeatInterval = 0.04f,
+        float repeatInterval = 0.02f,
         float initialDelay = 0.18f
     ) {
         auto* item = new HoldRepeatMenuItem();
@@ -71,6 +71,6 @@ private:
 
     bool m_held = false;
     bool m_suppressReleaseActivation = false;
-    float m_repeatInterval = 0.04f;
+    float m_repeatInterval = 0.02f;
     float m_initialDelay = 0.18f;
 };
