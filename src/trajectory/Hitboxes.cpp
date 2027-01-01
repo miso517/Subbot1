@@ -256,6 +256,19 @@ void Hitboxes::drawTrail(GJBaseGameLayer* layer) {
                 auto rotated = unit.rotated;
                 drawPolygon(m_trailNode, rotated, line, width * 0.75f);
             }
+            const float radius = unit.rect.size.width * 0.5f;
+            if (radius > 0.f) {
+                const auto segments = static_cast<unsigned int>(std::clamp(
+                    std::max(radius, 8.f) * 2.f * std::sqrt(zoom),
+                    16.f, 96.f
+                ));
+                m_trailNode->drawCircle(
+                    {unit.rect.getMidX(), unit.rect.getMidY()},
+                    radius, {0.f, 0.f, 0.f, 0.f},
+                    width * 0.62f, withAlpha(color, fade * 0.82f),
+                    segments
+                );
+            }
         }
     }
 }
@@ -310,7 +323,11 @@ void Hitboxes::drawObjects(GJBaseGameLayer* layer) {
         const bool wasRectDirty = object->m_isObjectRectDirty;
         const bool wasBoxOffset = object->m_boxOffsetCalculated;
         const auto rect = object->getObjectRect();
-        if (rect.size.width <= 0.f || rect.size.height <= 0.f) return;
+        if (rect.size.width <= 0.f || rect.size.height <= 0.f) {
+            object->m_isObjectRectDirty = wasRectDirty;
+            object->m_boxOffsetCalculated = wasBoxOffset;
+            return;
+        }
 
         switch (object->m_objectType) {
             case GameObjectType::Solid: {
@@ -363,21 +380,27 @@ void Hitboxes::drawObjects(GJBaseGameLayer* layer) {
                 // Rings/orbs/pads/portals and effect objects use a separate
                 // interactable color; active ring overlap is called out green.
                 bool active = false;
+                auto* objectBox = object->getOrientedBox();
+                auto overlapsPlayer = [&](PlayerObject* player) {
+                    if (!player || !objectBox) return false;
+                    auto* playerBox = player->getOrientedBox();
+                    return playerBox && objectBox->overlaps(playerBox);
+                };
+
                 if (auto* player = layer->m_player1) {
-                    if (player->m_touchingRings &&
-                        player->m_touchingRings->containsObject(object)) {
-                        active = true;
-                    }
+                    active = (player->m_touchingRings &&
+                        player->m_touchingRings->containsObject(object)) ||
+                        overlapsPlayer(player);
                 }
-                if (layer->m_gameState.m_isDualMode && layer->m_player2 &&
-                    layer->m_player2->m_touchingRings &&
-                    layer->m_player2->m_touchingRings->containsObject(object)) {
-                    active = true;
+                if (!active && layer->m_gameState.m_isDualMode && layer->m_player2) {
+                    active = (layer->m_player2->m_touchingRings &&
+                        layer->m_player2->m_touchingRings->containsObject(object)) ||
+                        overlapsPlayer(layer->m_player2);
                 }
 
                 const auto color = active ? kActive : kInteractable;
-                if (auto* box = object->getOrientedBox()) {
-                    auto corners = box->m_corners;
+                if (objectBox) {
+                    auto corners = objectBox->m_corners;
                     drawPolygon(m_drawNode, corners, color, width, 0.025f);
                 } else {
                     drawRect(m_drawNode, rect, color, width, 0.025f);
