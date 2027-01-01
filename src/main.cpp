@@ -1191,7 +1191,8 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             paths,
             subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom)
         );
-    }};
+    }
+};
 
 class $modify(SubbotTrajectoryEnhancedGameObject, EnhancedGameObject) {
     void activatedByPlayer(PlayerObject* player) {
