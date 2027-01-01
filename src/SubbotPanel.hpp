@@ -31,6 +31,12 @@ private:
     void onToggleTrail(cocos2d::CCObject*);
     void onToggleStepper(cocos2d::CCObject*);
     void onTogglePause(cocos2d::CCObject*);
+    void onToggleHitboxes(cocos2d::CCObject*);
+    void onToggleHitboxTrail(cocos2d::CCObject*);
+    void onHoldRateDown(cocos2d::CCObject*);
+    void onHoldRateUp(cocos2d::CCObject*);
+    void onHoldDelayDown(cocos2d::CCObject*);
+    void onHoldDelayUp(cocos2d::CCObject*);
     void onStepSubstep(cocos2d::CCObject*);
     void onStepFrame(cocos2d::CCObject*);
     void onStepTick(cocos2d::CCObject*);
