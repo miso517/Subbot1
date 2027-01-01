@@ -195,6 +195,11 @@ bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
     const auto divisions = substepsPerPhysicsTick();
     if (targetSubstep >= divisions) return false;
 
+    // Seeking advances the live level state; do not let macro playback inject
+    // inputs or let a recording capture the accelerated search pass.
+    if (s.recording) subbot::stopRecording();
+    s.playing = false;
+
     const bool wasEnabled = s.stepperEnabled;
     s.stepperEnabled = true;
     s.stepperPaused = true;
@@ -222,6 +227,8 @@ bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
             ++restored;
         }
         s.seekActive = false;
+        s.playing = false;
+        s.recording = false;
         return s.timelineTick == targetTick &&
             s.stepperSubstepIndex == targetSubstep;
     }
