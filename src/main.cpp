@@ -157,8 +157,11 @@ bool stepBackward(PlayLayer* layer) {
     const auto& target = backstepHistory.back();
 
     layer->loadFromCheckpoint(target.checkpoint);
+    layer->m_queuedButtons.clear();
     s.timelineTick = target.nextTick;
     s.stepperSubstepIndex = target.nextSubstep;
+    s.displayedCursor.frame = target.nextTick;
+    s.displayedCursor.substep = target.nextSubstep;
     s.playbackIndex = target.playbackIndex;
     s.playing = target.playing;
     if (s.recording && s.macro.size() > target.macroSize)
@@ -802,6 +805,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.stepperEnabled = !s.stepperEnabled;
         s.stepperPaused = s.stepperEnabled;
         s.pendingAdvance = subbot::StepAdvance::None;
+        s.stepperSubstepIndex = 0;
         if (s.stepperEnabled)
             subbot::physics::beginBackstepHistory(PlayLayer::get());
         else
