@@ -1002,6 +1002,9 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             node->setPosition({0.f, 0.f});
             node->setVisible(true);
             node->setBlendFunc(ccBlendFunc{770, 771});
+            // Silicate's TrajectoryDrawNode disables area-fill mode so
+            // drawSegment strokes remain visible as thin outlines on mobile.
+            node->m_bUseArea = false;
             const int z = m_uiLayer ? m_uiLayer->getZOrder() + 10000 : 10000;
             rendererParent->addChild(node, z);
         }
@@ -1050,6 +1053,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         }
 
         node->clear();
+        node->setVisible(true);
         if (s.trail.size() == 1) {
             node->drawDot(s.trail.front(), 2.5f, ccc4f(0.12f, 0.88f, 1.0f, 0.95f));
         }
