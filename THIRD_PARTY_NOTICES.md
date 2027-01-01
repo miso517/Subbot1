@@ -29,3 +29,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## Silicate trajectory renderer
+
+The trajectory path data structures, point-thinning/merging helpers, and draw-node renderer in `src/trajectory/` are adapted from the GPL-3.0-licensed Silicate upstream project:
+
+- Project: https://git.puppy.lgbt/silicate/silicate-upstream
+- Source: `src/trajectory/path.hpp`, `src/trajectory/path.cpp`, `src/trajectory/renderer.hpp`, and `src/trajectory/renderer.cpp`
+- License: GNU General Public License v3.0
+- Adaptations: namespaced for Subbot1, made safe for Geode Android, and connected to the mobile Cocos renderer.
+
+Silicate's UI is built on Tabby/ImGui with a Win32 window hook. That backend cannot be compiled unchanged for Android, so Subbot1 uses a native Cocos/Geode UI that follows Silicate's section-card, translucent surface, rounded-corner, border, spacing, and navigation design rather than importing the Windows UI backend.
