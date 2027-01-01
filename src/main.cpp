@@ -1025,7 +1025,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             this->m_clickOnSteps = false;
         }
 
-                if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
+        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         return true;
     }
 
