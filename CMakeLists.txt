@@ -35,7 +35,9 @@ CPMAddPackage(
     NAME gd-imgui-cocos
     GITHUB_REPOSITORY matcool/gd-imgui-cocos
     GIT_TAG 934958c68b1f050a8976d893584fa71368c1df1f
-    PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-phone-touch-g6.patch"
+    PATCHES
+        "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-frame-scale-g6.patch"
+        "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-phone-touch-g6.patch"
 )
 target_link_libraries(${PROJECT_NAME} imgui-cocos)
 
