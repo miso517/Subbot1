@@ -33,7 +33,9 @@ public:
         m_elapsed = 0.0;
         m_repeatElapsed = 0.0;
         m_repeating = false;
-        m_lastFrequency = static_cast<double>(subbot::state().holdRepeatRate);
+        const auto& settings = subbot::state();
+        m_lastFrequency = static_cast<double>(settings.holdRepeatRate) *
+            static_cast<double>(settings.holdRepeatMultiplier);
 
         dispatchStep();
         // Zero interval means one scheduler callback per rendered frame.
@@ -77,10 +79,14 @@ private:
             return;
 
         const auto& settings = subbot::state();
+        const double baseRate = std::isfinite(settings.holdRepeatRate)
+            ? static_cast<double>(settings.holdRepeatRate) : 30.0;
+        const double multiplier = std::clamp(
+            static_cast<double>(settings.holdRepeatMultiplier),
+            1.0, 12.0
+        );
         const double frequency = std::clamp(
-            std::isfinite(settings.holdRepeatRate)
-                ? settings.holdRepeatRate : 30.0,
-            1.0, 240.0
+            baseRate * multiplier, 1.0, 1000.0
         );
         const double holdDelay = std::clamp(
             std::isfinite(settings.holdRepeatDelayMs)
@@ -111,13 +117,14 @@ private:
         );
         m_repeatElapsed -= static_cast<double>(elapsedRepeats) * interval;
 
-        // PlayLayer consumes one manual time delta per rendered scheduler
-        // cycle. Drop missed cycles above refresh rate instead of queuing a
-        // delayed burst that continues after the user releases the button.
+        // Consecutive substeps are consumed as one timed burst by the
+        // scheduler/player hooks. A bounded burst keeps 12x responsive on
+        // Android without allowing an unbounded catch-up after a stall.
         repeatCount = std::min<std::uint64_t>(
-            1, repeatCount + static_cast<std::uint64_t>(elapsedRepeats > 0)
+            12, repeatCount + elapsedRepeats
         );
-        if (repeatCount) dispatchStep();
+        for (std::uint64_t i = 0; i < repeatCount; ++i)
+            dispatchStep();
     }
 
     bool m_held = false;
