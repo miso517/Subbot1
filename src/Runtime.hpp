@@ -61,9 +61,6 @@ struct Runtime {
     std::uint32_t holdRepeatMultiplier = 1; // 1x, 2x, 4x, 8x, or 12x
     std::uint32_t holdRepeatDelayMs = 500;
 
-    // Number of consecutive manual substeps being processed in this render
-    // update. The player hook consumes the burst in distinct dt slices.
-    std::uint32_t manualSubstepBurst = 1;
 
     bool hitboxesEnabled = true;
     bool objectHitboxesEnabled = true;
@@ -113,33 +110,17 @@ inline void queueAdvance(StepAdvance advance) {
     s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
 }
 
-struct AdvanceBatch {
-    StepAdvance advance = StepAdvance::None;
-    std::uint32_t count = 0;
-};
-
-inline AdvanceBatch takeAdvanceBatch(std::uint32_t maxCount = 12) {
+inline StepAdvance takeAdvance() {
     auto& s = state();
     if (s.advanceQueue.empty()) {
         s.pendingAdvance = StepAdvance::None;
-        return {};
+        return StepAdvance::None;
     }
-
-    AdvanceBatch batch{};
-    batch.advance = s.advanceQueue.front();
-    maxCount = std::clamp<std::uint32_t>(maxCount, 1, 12);
-    while (!s.advanceQueue.empty() && batch.count < maxCount &&
-           s.advanceQueue.front() == batch.advance) {
-        s.advanceQueue.pop_front();
-        ++batch.count;
-    }
+    const auto result = s.advanceQueue.front();
+    s.advanceQueue.pop_front();
     s.pendingAdvance = s.advanceQueue.empty()
         ? StepAdvance::None : s.advanceQueue.front();
-    return batch;
-}
-
-inline StepAdvance takeAdvance() {
-    return takeAdvanceBatch(1).advance;
+    return result;
 }
 
 inline constexpr std::uint64_t kBasePhysicsRate = 240;
@@ -192,7 +173,6 @@ inline void loadSettings() {
         case 1: case 2: case 4: case 8: case 12: break;
         default: s.holdRepeatMultiplier = 1; break;
     }
-    s.manualSubstepBurst = 1;
     s.holdRepeatDelayMs = std::clamp<std::uint32_t>(
         mod->getSavedValue<std::uint32_t>("stepper-hold-delay-ms", 500), 0, 2000
     );
