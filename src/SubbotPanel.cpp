@@ -324,6 +324,8 @@ bool SubbotPanel::init(float width, float height) {
         menu_selector(SubbotPanel::onTrajectoryWidthDown));
     addTextButton(m_pages[2], "WIDTH +", leftX, buttonY3, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onTrajectoryWidthUp));
+    addTextButton(m_pages[2], "OBJECT HITBOXES", rightX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleObjectHitboxes));
 
     // STEP tab.
     addTextButton(m_pages[3], "> SUBSTEP", leftX, buttonY1, buttonWidth, buttonHeight,
@@ -642,6 +644,13 @@ void SubbotPanel::onToggleHitboxTrail(CCObject*) {
     auto& s = subbot::state();
     s.hitboxTrailEnabled = !s.hitboxTrailEnabled;
     if (s.hitboxTrailEnabled) s.hitboxesEnabled = true;
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onToggleObjectHitboxes(CCObject*) {
+    auto& s = subbot::state();
+    s.objectHitboxesEnabled = !s.objectHitboxesEnabled;
     subbot::saveSettings();
     refreshStatus();
 }
