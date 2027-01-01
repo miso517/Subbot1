@@ -110,10 +110,14 @@ private:
             m_repeatElapsed / interval
         );
         m_repeatElapsed -= static_cast<double>(elapsedRepeats) * interval;
-        repeatCount = std::min<std::uint64_t>(32, repeatCount + elapsedRepeats);
 
-        for (std::uint64_t i = 0; i < repeatCount; ++i)
-            dispatchStep();
+        // PlayLayer consumes one manual time delta per rendered scheduler
+        // cycle. Drop missed cycles above refresh rate instead of queuing a
+        // delayed burst that continues after the user releases the button.
+        repeatCount = std::min<std::uint64_t>(
+            1, repeatCount + static_cast<std::uint64_t>(elapsedRepeats > 0)
+        );
+        if (repeatCount) dispatchStep();
     }
 
     bool m_held = false;

@@ -49,7 +49,6 @@ Renderer* Renderer::create(PlayLayer* layer) {
     renderer->m_node->setID("subbot-trajectory-renderer");
     renderer->m_node->setPosition({0.f, 0.f});
     renderer->m_node->setVisible(true);
-    renderer->m_node->disableDrawArea();
     renderer->m_node->setBlendFunc(ccBlendFunc{770, 771});
     renderer->m_parent = parent;
     renderer->m_objectLayer = layer->m_objectLayer;

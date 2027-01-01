@@ -140,22 +140,7 @@ bool SubbotPanel::init(float width, float height) {
     m_mainLayer->addChild(surface, -5);
     addGloss(surface, width - 10.f, height - 10.f, 16.f);
 
-    // Fine inner highlight gives the panel its glass edge without scaling
-    // bitmap corners or stretching text.
-    auto* edge = CCDrawNode::create();
-    if (edge) {
-        const float left = 8.f;
-        const float right = width - 18.f;
-        const float bottom = 8.f;
-        const float top = height - 18.f;
-        const ccColor4F edgeColor = ccc4f(0.68f, 0.84f, 1.f, 0.12f);
-        edge->drawSegment({left, bottom}, {right, bottom}, 0.7f, edgeColor);
-        edge->drawSegment({left, top}, {right, top}, 0.7f, edgeColor);
-        edge->drawSegment({left, bottom}, {left, top}, 0.7f, edgeColor);
-        edge->drawSegment({right, bottom}, {right, top}, 0.7f, edgeColor);
-        m_mainLayer->addChild(edge, 4);
-    }
-
+    // The rounded glass surface is the frame; avoid an extra rectangular outline.
     const float centerX = width * 0.5f;
     auto* heading = CCLabelBMFont::create("SUB-FPS", "bigFont.fnt");
     if (!heading) return false;
@@ -286,19 +271,6 @@ bool SubbotPanel::init(float width, float height) {
         if (cardGloss) {
             cardGloss->setPosition({8.f, cardHeight * 0.74f});
             card->addChild(cardGloss, 2);
-        }
-        auto* border = CCDrawNode::create();
-        if (border) {
-            const float left = centerX - cardWidth * 0.5f;
-            const float right = centerX + cardWidth * 0.5f;
-            const float bottom = height * 0.275f - cardHeight * 0.5f;
-            const float top = height * 0.275f + cardHeight * 0.5f;
-            const auto borderColor = ccc4f(0.70f, 0.84f, 1.0f, 0.10f);
-            border->drawSegment({left + 15.f, bottom}, {right - 15.f, bottom}, 0.8f, borderColor);
-            border->drawSegment({left + 15.f, top}, {right - 15.f, top}, 0.8f, borderColor);
-            border->drawSegment({left, bottom + 15.f}, {left, top - 15.f}, 0.8f, borderColor);
-            border->drawSegment({right, bottom + 15.f}, {right, top - 15.f}, 0.8f, borderColor);
-            m_mainLayer->addChild(border, 8);
         }
     }
 

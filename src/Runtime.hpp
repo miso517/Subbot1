@@ -104,7 +104,7 @@ inline void queueAdvance(StepAdvance advance) {
     auto& s = state();
     // Bound queued work if a very high repeat rate is held while the game is
     // backgrounded or the render thread stalls.
-    if (s.advanceQueue.size() < 4096) s.advanceQueue.push_back(advance);
+    if (s.advanceQueue.size() < 2) s.advanceQueue.push_back(advance);
     s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
 }
 
