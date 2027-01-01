@@ -394,7 +394,8 @@ void Renderer::draw(
         if (drawHitboxTrailEnabled) drawHitboxTrail(zoom);
 
         const float hitboxWidth = 0.65f / zoom;
-        drawLevelHitboxes(m_node, gameLayer, hitboxWidth);
+        if (subbot::state().objectHitboxesEnabled)
+            drawLevelHitboxes(m_node, gameLayer, hitboxWidth);
         drawPlayerHitboxes(m_node, gameLayer->m_player1, hitboxWidth, false);
         if (gameLayer->m_gameState.m_isDualMode)
             drawPlayerHitboxes(m_node, gameLayer->m_player2, hitboxWidth, true);
