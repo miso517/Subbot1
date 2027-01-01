@@ -155,7 +155,13 @@ static void drawThickSegment(CCDrawNode* node, CCPoint from, CCPoint to,
     // live hitbox overlay; avoid depending on thin GL line rasterization.
     node->drawPolygon(
         quad.data(), static_cast<unsigned int>(quad.size()),
-        color, 0.0f, color
+        color, std::max(0.45f, width * 0.18f), color
+    );
+    // Keep the Silicate-native line path as a second rendering pass. The
+    // polygon outline supplies a visible fallback on devices where line
+    // rasterization or sub-pixel widths are unreliable.
+    node->drawSegment(
+        from, to, std::max(0.65f, width * 0.55f), color
     );
 }
 
@@ -210,10 +216,12 @@ void Renderer::draw(
         );
         if (m_merged.size() == 1) {
             m_node->drawCircle(
-                m_merged[0], path.width * 1.4f, glow, 0.0f, glow, 16
+                m_merged[0], path.width * 1.4f, glow,
+                std::max(0.5f, path.width * 0.35f), glow, 16
             );
             m_node->drawCircle(
-                m_merged[0], path.width * 0.5f, path.color, 0.0f, path.color, 16
+                m_merged[0], path.width * 0.5f, path.color,
+                std::max(0.5f, path.width * 0.5f), path.color, 16
             );
         } else {
             // Silicate's line renderer is outline-only. Render a diffuse outer
