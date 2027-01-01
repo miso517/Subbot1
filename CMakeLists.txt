@@ -32,6 +32,6 @@ set(IMGUI_VERSION "v1.92.4" CACHE STRING "" FORCE)
 set(IMGUI_HOOK_EARLY OFF CACHE BOOL "" FORCE)
 set(IMGUI_ILL_HANDLE_TOUCHES OFF CACHE BOOL "" FORCE)
 CPMAddPackage("gh:matcool/gd-imgui-cocos#934958c68b1f050a8976d893584fa71368c1df1f")
-target_link_libraries(${PROJECT_NAME} PRIVATE imgui-cocos)
+target_link_libraries(${PROJECT_NAME} imgui-cocos)
 
 setup_geode_mod(${PROJECT_NAME})
