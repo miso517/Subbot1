@@ -11,7 +11,7 @@ An Android Geometry Dash macro bot and precision-physics toolkit for **Geometry 
 - **Checkpoint backstep** – restore a previous native 2.2091 checkpoint, including the game-state data saved by Geometry Dash. The in-memory history is bounded to 120 snapshots for mobile memory safety.
 - **SLC3 replay export** – writes standard Silicate `.slc` V3 action atoms so other SLC3-compatible bots can read the macro. Recording stop auto-saves to the mod save folder; the panel also has a Save .SLC control.
 - **Mobile trajectory renderer** – Silicate-derived path and outline renderer, with configurable prediction length/width and optional cyan trail. The prediction itself is currently kinematic, not collision-simulated.
-- **Adaptive touch UI** – dark grouped controls with layout and button sizing adjusted for narrow and landscape Android screens. Substep, frame, backstep, and stepper toggle controls remain on the in-level HUD.
+- **Adaptive touch UI** – dark translucent rounded glass controls with layout and button sizing adjusted for narrow and landscape Android screens. Substep, frame, backstep, and stepper toggle controls remain on the in-level HUD.
 
 ## Important runtime limits
 
