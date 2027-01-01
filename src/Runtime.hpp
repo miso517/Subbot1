@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -53,6 +54,14 @@ struct Runtime {
     bool stepperEnabled = false;
     bool stepperPaused = true;
     StepAdvance pendingAdvance = StepAdvance::None;
+    // Manual advances are queued so rapid taps and hold-repeat never collapse
+    // into a single pending flag before the next GD scheduler update.
+    std::deque<StepAdvance> advanceQueue;
+    std::uint32_t holdRepeatRate = 30; // actions per second while held
+    std::uint32_t holdRepeatDelayMs = 180;
+
+    bool hitboxesEnabled = true;
+    bool hitboxTrailEnabled = false;
     // Index of the next requested subdivision inside the current 240 Hz tick.
     std::uint64_t stepperSubstepIndex = 0;
 
@@ -81,6 +90,33 @@ struct Runtime {
 inline Runtime& state() {
     static Runtime value;
     return value;
+}
+
+inline void clearAdvanceQueue() {
+    auto& s = state();
+    s.advanceQueue.clear();
+    s.pendingAdvance = StepAdvance::None;
+}
+
+inline void queueAdvance(StepAdvance advance) {
+    if (advance == StepAdvance::None) return;
+    auto& s = state();
+    // Bound queued work if a very high repeat rate is held while the game is
+    // backgrounded or the render thread stalls.
+    if (s.advanceQueue.size() < 4096) s.advanceQueue.push_back(advance);
+    s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
+}
+
+inline StepAdvance takeAdvance() {
+    auto& s = state();
+    if (s.advanceQueue.empty()) {
+        s.pendingAdvance = StepAdvance::None;
+        return StepAdvance::None;
+    }
+    const auto result = s.advanceQueue.front();
+    s.advanceQueue.pop_front();
+    s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
+    return result;
 }
 
 inline constexpr std::uint64_t kBasePhysicsRate = 240;
@@ -123,6 +159,14 @@ inline void loadSettings() {
     s.trajectoryWidth = std::clamp(
         mod->getSavedValue<double>("trajectory-width", 2.2), 0.5, 8.0
     );
+    s.holdRepeatRate = std::clamp<std::uint32_t>(
+        mod->getSavedValue<std::uint32_t>("stepper-hold-rate", 30), 1, 240
+    );
+    s.holdRepeatDelayMs = std::clamp<std::uint32_t>(
+        mod->getSavedValue<std::uint32_t>("stepper-hold-delay-ms", 180), 0, 2000
+    );
+    s.hitboxesEnabled = mod->getSavedValue<bool>("hitboxes-enabled", true);
+    s.hitboxTrailEnabled = mod->getSavedValue<bool>("hitbox-trail-enabled", false);
 
     const auto savedMacro = mod->getSavedValue<std::string>("macro-data", "");
     s.macro.clear();
@@ -207,6 +251,10 @@ inline void saveSettings() {
     mod->setSavedValue("trajectory-trail-enabled", s.trajectoryTrailEnabled);
     mod->setSavedValue("trajectory-length", s.trajectoryLength);
     mod->setSavedValue("trajectory-width", s.trajectoryWidth);
+    mod->setSavedValue("stepper-hold-rate", s.holdRepeatRate);
+    mod->setSavedValue("stepper-hold-delay-ms", s.holdRepeatDelayMs);
+    mod->setSavedValue("hitboxes-enabled", s.hitboxesEnabled);
+    mod->setSavedValue("hitbox-trail-enabled", s.hitboxTrailEnabled);
 }
 
 inline void saveMacro() {
