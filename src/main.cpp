@@ -185,7 +185,106 @@ bool stepBackward(PlayLayer* layer) {
     return true;
 }
 
+
+bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
+               std::uint64_t targetSubstep) {
+    if (!layer || !layer->m_player1) return false;
+
+    auto& s = state();
+    const auto divisions = substepsPerPhysicsTick();
+    if (targetSubstep >= divisions) return false;
+
+    const bool wasEnabled = s.stepperEnabled;
+    s.stepperEnabled = true;
+    s.stepperPaused = true;
+    if (!wasEnabled) beginBackstepHistory(layer);
+
+    clearAdvanceQueue();
+    pausedTouchInputs.clear();
+    layer->m_queuedButtons.clear();
+    reset();
+
+    auto isAfter = [](std::uint64_t aTick, std::uint64_t aSub,
+                      std::uint64_t bTick, std::uint64_t bSub) {
+        return aTick > bTick || (aTick == bTick && aSub > bSub);
+    };
+
+    if (isAfter(s.timelineTick, s.stepperSubstepIndex,
+                targetTick, targetSubstep)) {
+        // Backward seeks use genuine checkpoints. History is deliberately
+        // bounded; never fake a state by moving only the displayed cursor.
+        std::size_t restored = 0;
+        while (isAfter(s.timelineTick, s.stepperSubstepIndex,
+                       targetTick, targetSubstep) &&
+               restored < kMaxBackstepSnapshots &&
+               stepBackward(layer)) {
+            ++restored;
+        }
+        s.seekActive = false;
+        return s.timelineTick == targetTick &&
+            s.stepperSubstepIndex == targetSubstep;
+    }
+
+    if (s.timelineTick == targetTick &&
+        s.stepperSubstepIndex == targetSubstep) {
+        s.seekActive = false;
+        return true;
+    }
+
+    s.seekTargetTick = targetTick;
+    s.seekTargetSubstep = targetSubstep;
+    s.seekActive = true;
+    return true;
+}
+
+void cancelSeek() {
+    auto& s = state();
+    s.seekActive = false;
+    clearAdvanceQueue();
+    pausedTouchInputs.clear();
+    reset();
+    s.stepperPaused = true;
+}
+
+std::uint32_t seekBatchCount(Runtime const& s, std::uint32_t budget) {
+    if (!s.seekActive || budget == 0) return 0;
+    const auto divisions = std::max<std::uint64_t>(1, substepsPerPhysicsTick());
+    const auto currentTick = s.timelineTick;
+    const auto currentSub = std::min(s.stepperSubstepIndex, divisions);
+    const auto targetTick = s.seekTargetTick;
+    const auto targetSub = s.seekTargetSubstep;
+
+    if (currentTick > targetTick ||
+        (currentTick == targetTick && currentSub >= targetSub)) {
+        return 0;
+    }
+
+    std::uint64_t remaining = 0;
+    if (currentTick == targetTick) {
+        remaining = targetSub - currentSub;
+    } else {
+        const auto tickDistance = targetTick - currentTick;
+        remaining = divisions - currentSub;
+        if (tickDistance > 1) {
+            const auto fullTicks = tickDistance - 1;
+            if (fullTicks > static_cast<std::uint64_t>(budget) / divisions)
+                return budget;
+            const auto fullSteps = fullTicks * divisions;
+            if (remaining > static_cast<std::uint64_t>(budget) - fullSteps)
+                return budget;
+            remaining += fullSteps;
+        }
+        if (targetSub > static_cast<std::uint64_t>(budget) -
+                std::min<std::uint64_t>(remaining, budget))
+            return budget;
+        remaining += targetSub;
+    }
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(remaining, budget));
+}
+
+
 void reset() {
+    state().seekActive = false;
     stepQueue.clear();
     subbot::clearAdvanceQueue();
     inputVector.clear();
@@ -537,6 +636,17 @@ class $modify(SubbotScheduler, CCScheduler) {
 
         auto* playLayer = PlayLayer::get();
         if (s.stepperEnabled && s.stepperPaused) {
+            if (s.seekActive) {
+                if (!playLayer || !playLayer->m_player1 ||
+                    playLayer->m_levelEndAnimationStarted) {
+                    s.seekActive = false;
+                    subbot::clearAdvanceQueue();
+                    pausedTouchInputs.clear();
+                } else {
+                    playLayer->m_queuedButtons.clear();
+                    pausedTouchInputs.clear();
+                }
+            }
             // Mobile input is initially stored in m_queuedButtons; with a
             // paused scheduler it never reaches handleButton/processCommands.
             // Capture the real GD command queue before the paused-frame clear.
@@ -583,6 +693,19 @@ class $modify(SubbotScheduler, CCScheduler) {
             }
         }
 
+        // Queue at most one full scheduler drain (one normal pass + 96
+        // zero-delta passes). Every seek step goes through GD's normal
+        // PlayLayer/player/collision/trigger pipeline.
+        if (s.seekActive && playLayer && playLayer->m_player1) {
+            const auto alreadyQueued = static_cast<std::uint32_t>(
+                std::min<std::size_t>(s.advanceQueue.size(), 97)
+            );
+            const auto room = 97u - alreadyQueued;
+            const auto batch = seekBatchCount(s, room);
+            for (std::uint32_t i = 0; i < batch; ++i)
+                subbot::queueAdvance(subbot::StepAdvance::Substep);
+        }
+
         // The native scheduler gets one real-time update. Additional held
         // advances run through bounded zero-delta passes: each consumes one
         // manual physics step without advancing menus, particles or timers.
@@ -593,6 +716,13 @@ class $modify(SubbotScheduler, CCScheduler) {
                  ++extra) {
                 CCScheduler::update(0.0f);
             }
+        }
+        if (s.seekActive &&
+            (s.timelineTick > s.seekTargetTick ||
+             (s.timelineTick == s.seekTargetTick &&
+              s.stepperSubstepIndex >= s.seekTargetSubstep))) {
+            s.seekActive = false;
+            subbot::clearAdvanceQueue();
         }
     }
 };
@@ -1002,12 +1132,16 @@ class $modify(SubbotPlayerObject, PlayerObject) {
 
 class $modify(SubbotPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
+        g_hitboxes.destroy();
+        subbot::trajectory::simulator().shutdown();
+        g_trajectoryRenderer.reset();
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
         subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
         s.timelineTick = 0;
         s.stepperSubstepIndex = 0;
+        s.seekActive = false;
         s.activePhysicsTick = 0;
         s.activeFraction = 0.0;
         s.trail.clear();
@@ -1035,6 +1169,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
         s.stepperSubstepIndex = 0;
+        s.seekActive = false;
         subbot::clearAdvanceQueue();
         if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         s.activePhysicsTick = 0;
@@ -1043,9 +1178,14 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.prediction.clear();
         s.hasPreviousTrajectorySample = false;
         s.playbackIndex = 0;
-        if (g_trajectoryRenderer) g_trajectoryRenderer->clear();
-        g_hitboxes.clearTrail();
-        subbot::trajectory::simulator().invalidate();
+        g_hitboxes.destroy();
+        g_hitboxes.init(this);
+        g_trajectoryRenderer.reset(
+            subbot::trajectory::Renderer::create(this)
+        );
+        subbot::trajectory::simulator().shutdown();
+        if (s.trajectoryEnabled)
+            subbot::trajectory::simulator().init(this);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -1057,6 +1197,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
     }
 
     void onExit() {
+        subbot::physics::cancelSeek();
         g_hitboxes.destroy();
         subbot::trajectory::simulator().shutdown();
         g_trajectoryRenderer.reset();
@@ -1102,6 +1243,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             );
         }
         if (!g_trajectoryRenderer) return;
+        g_trajectoryRenderer->attach(this);
         g_trajectoryRenderer->setVisible(true);
 
         // Trail uses live player positions. Predictions are independently
