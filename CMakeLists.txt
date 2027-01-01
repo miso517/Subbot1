@@ -31,7 +31,12 @@ add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 set(IMGUI_VERSION "v1.92.4" CACHE STRING "" FORCE)
 set(IMGUI_HOOK_EARLY OFF CACHE BOOL "" FORCE)
 set(IMGUI_ILL_HANDLE_TOUCHES OFF CACHE BOOL "" FORCE)
-CPMAddPackage("gh:matcool/gd-imgui-cocos#934958c68b1f050a8976d893584fa71368c1df1f")
+CPMAddPackage(
+    NAME gd-imgui-cocos
+    GITHUB_REPOSITORY matcool/gd-imgui-cocos
+    GIT_TAG 934958c68b1f050a8976d893584fa71368c1df1f
+    PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/imgui-cocos-phone-touch-g6.patch"
+)
 target_link_libraries(${PROJECT_NAME} imgui-cocos)
 
 setup_geode_mod(${PROJECT_NAME})
