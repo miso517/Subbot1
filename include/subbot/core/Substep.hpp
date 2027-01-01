@@ -38,6 +38,22 @@ struct SubstepPlan {
     return true;
 }
 
+// Compute the exact player/world delta for one manual subdivision of a
+// 240 Hz physics tick. This value must bypass GJBaseGameLayer::getModifiedDelta,
+// which rounds deltas back to vanilla 1/240-second quanta.
+[[nodiscard]] inline double manualSubstepDelta(
+    double timewarp,
+    std::uint32_t subdivisionsPerTick
+) noexcept {
+    if (!std::isfinite(timewarp) || subdivisionsPerTick == 0) {
+        return 0.0;
+    }
+
+    const double clampedWarp = std::clamp(timewarp, 0.0001, 1.0);
+    return clampedWarp /
+        (240.0 * static_cast<double>(subdivisionsPerTick));
+}
+
 // The requested value may be as large as UINT64_MAX, but actual per-frame work
 // is always limited by maxExecutedSubsteps. This prevents accidental hangs.
 [[nodiscard]] inline SubstepPlan makeSubstepPlan(
