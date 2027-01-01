@@ -1,0 +1,43 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+#include <Geode/binding/PlayLayer.hpp>
+#include <vector>
+
+#include "Path.hpp"
+
+namespace subbot::trajectory {
+
+class DrawNode final : public cocos2d::CCDrawNode {
+public:
+    static DrawNode* create();
+};
+
+class Renderer final {
+public:
+    static Renderer* create(PlayLayer* layer);
+    ~Renderer();
+
+    Renderer(Renderer const&) = delete;
+    Renderer& operator=(Renderer const&) = delete;
+
+    void clear();
+    void setVisible(bool visible);
+    void draw(std::vector<Path> const& paths, float minDist);
+    cocos2d::CCPoint convertPlayerPoint(
+        PlayerObject* player, cocos2d::CCPoint point
+    ) const;
+    cocos2d::CCRect convertPlayerRect(
+        PlayerObject* player, cocos2d::CCRect rect
+    ) const;
+    bool visible() const;
+
+private:
+    Renderer() = default;
+
+    DrawNode* m_node = nullptr;
+    cocos2d::CCNode* m_parent = nullptr;
+    std::vector<cocos2d::CCPoint> m_merged;
+};
+
+} // namespace subbot::trajectory
