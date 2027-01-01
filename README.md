@@ -1,45 +1,44 @@
 # Subbot1
 
-A Geometry Dash botting and frame-analysis mod targeting **Geometry Dash 2.2091 on Android** and **Geode 6.1.0**.
+An Android Geometry Dash macro bot and precision-physics toolkit for **Geometry Dash 2.2091** on **Geode 6.1.0**.
 
-> **Development status:** early scaffold. The repository is not yet a working level bot. The first implementation establishes the Geode project, checked integer/timeline primitives, and CI build checks. Game-layer input injection, deterministic replay, collision-aware trajectory prediction, and the finished in-game panel are still in progress.
+## Features
 
-## Platform
+- **Macro record and playback** – records press/release events for both players and replays them at their recorded physics-tick positions.
+- **Integrated CBF timing** – native timestamped touch inputs and bot inputs share one queue, so separate input hooks do not compete for timing.
+- **Sub-FPS physics splitting** – splits player updates inside a 240 Hz physics tick. The numeric setting accepts a non-zero unsigned 64-bit value (1 through 18446744073709551615).
+- **Frame stepper** – pause/run, advance one rendered frame, or advance one 240 Hz physics tick.
+- **Trajectory display** – cyan recent-position trail plus an amber short-horizon kinematic estimate.
+- **Responsive touch UI** – controls are sized relative to the Android screen.
 
-- Android 64-bit only (Android64).
-- Windows, macOS, and iOS are not build targets for this project.
+## Important runtime limits
 
-## Planned features
+The maximum accepted Sub-FPS value is a configuration limit, **not** a promise that the phone will execute that many physics updates. Actual subdivisions are capped at **32 per 240 Hz game tick** to keep accidental huge values from freezing the game. The UI reports when the requested rate is capped.
 
-- Record and replay player inputs on a frame/substep timeline.
-- Integrate Click Between Frames (CBF) timing into one bot-owned physics-step pipeline.
-- Store the requested sub-FPS as an unsigned 64-bit integer (zero is invalid; maximum 18446744073709551615).
-- Provide a frame and substep stepper with safe overflow/underflow handling.
-- Draw predicted trajectories and distinguish predictions from confirmed collision results.
-- Build a compact, touch-friendly panel inspired by the workflow of existing bot tools, with an independently implemented UI.
+The stepper's `STEP TICK` advances one 240 Hz game physics tick; the configured Sub-FPS subdivisions for that tick execute together. `CURSOR -F` and `CURSOR +F` move the displayed inspection cursor; they do not rewind the simulation. Rewinding safely requires complete snapshots of player, trigger, object, RNG, and level state.
 
-## Important sub-FPS limit
+The amber trajectory is a local kinematic estimate based on recent player motion. It does not simulate collisions, portals, moving objects, triggers, or game-mode changes and must not be treated as a guaranteed safe path.
 
-The full uint64_t range is supported as a **configuration value**. It is not a promise that the game can execute that many physics steps per rendered frame. Runtime work must have a separate, explicit step budget so a very large value cannot freeze the game or overflow memory. The scheduler reports when the runtime budget caps a requested rate.
+## Install and build
 
-## Build
+This repository targets Android64 only:
 
-Use the Geode SDK for Geometry Dash 2.2091 with GEODE_SDK configured, then build with CMake. The checked-in GitHub Actions workflow builds Android64 and runs the standalone core tests.
+- Geometry Dash: **2.2091**
+- Geode: **6.1.0**
+- Mod ID: `miso517.subbot1`
 
-## Source research and reuse
+Build with the Geode Android64 SDK workflow in GitHub Actions. The workflow runs core tests and builds the Android mod package; successful builds upload a `.geode` artifact named `Subbot1-Android64`.
 
-- [Geode documentation](https://github.com/geode-sdk/docs) and the [official example mod](https://github.com/geode-sdk/example-mod) are the source of the project/build conventions.
-- [xdBot](https://github.com/slideglide/xdBot) is a UI/workflow reference. No license file was found during research, so its source is **not copied**; Subbot1's UI will be independently implemented.
-- [Click-Between-Frames](https://github.com/theyareonit/Click-Between-Frames) is an MIT-licensed CBF architecture reference. Its old game-version/platform-specific hooks and binary patches are not copied wholesale. The implementation will integrate timing with Subbot1's own bot pipeline instead of stacking incompatible independent hooks.
-- Other bot projects are treated as behavioral/architecture references unless a reusable source file's license is verified.
+## Compatibility
 
-## Safety and correctness principles
+Subbot1 contains its own CBF timing pipeline. Do not run another CBF implementation at the same time. The mod manifest declares incompatibilities with `syzzi.click_between_frames` and `zmx.cbf-lite`.
 
-- Keep requested numeric precision separate from the amount of work performed in a live frame.
-- Use checked arithmetic for frame/substep coordinates.
-- Keep bot input scheduling, CBF timing, and physics stepping under one owner to avoid duplicate hooks and order-dependent behavior.
-- Do not label an approximate path as collision-accurate. Portals, pads, orbs, slopes, collisions, speed changes, and player-specific physics must be incorporated before trajectory predictions can be considered authoritative.
+This mod changes gameplay timing and is intended for practice, testing, and offline botting. It is not a claim of leaderboard- or record-eligible gameplay.
 
-## License
+## Credits and licenses
 
-MIT. See [LICENSE](LICENSE).
+Subbot1 is licensed under the MIT License; see [LICENSE](LICENSE).
+
+The input-timing and substep-queue design is adapted from the MIT-licensed [Click Between Frames](https://github.com/theyareonit/Click-Between-Frames) project by theyareonit. Attribution and license text are included in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The xdBot interface was used as a design reference only; no xdBot source code is copied into this repository. Predictive-input source code licensed under GPL-3.0 was reviewed for concepts but is not incorporated into this MIT project.
