@@ -7,5 +7,9 @@
     "name": "Subbot1",
     "version": "v0.1.0",
     "developer": "miso517",
-    "description": "A frame-accurate Geometry Dash bot and trajectory toolkit for Android."
+    "description": "A frame-accurate Geometry Dash bot and trajectory toolkit for Android.",
+    "incompatibilities": {
+        "syzzi.click_between_frames": ">=1.0.0",
+        "zmx.cbf-lite": ">=1.0.0"
+    }
 }
