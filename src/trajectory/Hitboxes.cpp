@@ -399,19 +399,21 @@ void Hitboxes::draw(GJBaseGameLayer* layer) {
     m_drawNode->clear();
     m_trailNode->clear();
     const auto& settings = subbot::state();
-    if (!settings.hitboxesEnabled) {
+    if (!settings.hitboxesEnabled && !settings.objectHitboxesEnabled) {
         clearTrail();
         return;
     }
 
     syncToObjectLayer();
-    if (settings.hitboxTrailEnabled) drawTrail(layer);
+    if (settings.hitboxesEnabled && settings.hitboxTrailEnabled) drawTrail(layer);
     else clearTrail();
 
     if (settings.objectHitboxesEnabled) drawObjects(layer);
-    drawPlayer(layer->m_player1, false);
-    if (layer->m_gameState.m_isDualMode)
-        drawPlayer(layer->m_player2, true);
+    if (settings.hitboxesEnabled) {
+        drawPlayer(layer->m_player1, false);
+        if (layer->m_gameState.m_isDualMode)
+            drawPlayer(layer->m_player2, true);
+    }
 }
 
 void Hitboxes::destroy() {
