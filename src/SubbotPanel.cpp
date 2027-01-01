@@ -693,13 +693,9 @@ void SubbotPanel::onStepTick(CCObject*) {
 
 void SubbotPanel::onBackstep(CCObject*) {
     auto* layer = PlayLayer::get();
-    if (!subbot::physics::stepBackward(layer)) {
-        FLAlertLayer::create(
-            "Subbot1",
-            "No earlier saved state. Enable the stepper and advance at least once.",
-            "OK"
-        )->show();
-    }
+    // This control repeats while held, so avoid opening an alert on every
+    // timer tick when the history has reached its oldest snapshot.
+    (void)subbot::physics::stepBackward(layer);
     refreshStatus();
 }
 
