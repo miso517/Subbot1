@@ -48,6 +48,7 @@ struct Boundary {
 std::deque<Step> stepQueue;
 std::vector<PlayerButtonCommand> inputVector;
 std::vector<TimedInput> pendingInputs;
+std::vector<TimedInput> pausedTouchInputs;
 std::uint64_t pendingTick = 0;
 double pendingFraction = 0.0;
 std::uint64_t pendingSubstep = 0;
@@ -176,6 +177,7 @@ void reset() {
     stepQueue.clear();
     inputVector.clear();
     pendingInputs.clear();
+    pausedTouchInputs.clear();
     pendingTick = 0;
     pendingFraction = 0.0;
     pendingSubstep = 0;
@@ -235,7 +237,8 @@ void buildStepQueue(
     const auto firstTick = s.timelineTick;
     const auto totalSubdivisions = substepsPerPhysicsTick();
     const auto segmentIndex = s.stepperSubstepIndex;
-    const std::uint32_t subdivisions = manualSubstep ? 1u : totalSubdivisions;
+    // Never expand the configured 64-bit rate into per-frame work.
+    const std::uint32_t subdivisions = 1u;
     nextCommandTick = firstTick;
     s.displayedCursor.frame = firstTick;
     s.displayedCursor.substep = manualSubstep ? segmentIndex : 0;
@@ -278,14 +281,21 @@ void buildStepQueue(
         const double tickStart = lastFrameTime + physicsStepDelta * tickIndex;
         const double tickEnd = tickStart + physicsStepDelta;
         std::vector<Boundary> boundaries;
-        boundaries.reserve(static_cast<std::size_t>(subdivisions) + 8);
+        boundaries.reserve(8);
 
-        // Uniform substep boundaries make the requested Sub-FPS affect player
-        // simulation even when no input occurs during the physics tick.
-        for (std::uint32_t sub = 1; sub < subdivisions; ++sub) {
-            addBoundary(boundaries,
-                static_cast<double>(sub) / static_cast<double>(subdivisions), sub);
+        // Touches received while paused are delivered at the start of the
+        // next explicit manual advance, never against the frozen game state.
+        if (tickIndex == 0 && manualSubstep && !pausedTouchInputs.empty()) {
+            Boundary touchBoundary{};
+            touchBoundary.fraction = 0.0;
+            touchBoundary.substep = segmentIndex + 1;
+            touchBoundary.inputs = std::move(pausedTouchInputs);
+            pausedTouchInputs.clear();
+            boundaries.push_back(std::move(touchBoundary));
         }
+
+        // The configured Sub-FPS count is advanced one subdivision at a time.
+        // Do not preallocate or iterate across all subdivisions here.
 
         // Native input commands are timestamped by Geometry Dash. Consume only
         // commands which belong to this physics interval; retain later ones.
@@ -606,9 +616,20 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
-        GJBaseGameLayer::handleButton(down, button, isPlayer1);
-
         auto& s = subbot::state();
+
+        // Capture gameplay touches while paused. They are injected at the
+        // beginning of the next >SUB / >FRAME advance.
+        if (s.stepperEnabled && s.stepperPaused && !s.injecting) {
+            if (button >= 1 && button <= 3) {
+                subbot::physics::pausedTouchInputs.push_back(
+                    subbot::physics::TimedInput{button, !isPlayer1, down, false}
+                );
+            }
+            return;
+        }
+
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
         // With CBF enabled, native touches are recorded from the timestamped
         // queue in buildStepQueue(). This hook is only the precise source for
         // vanilla/non-CBF inputs; replay dispatch is excluded by injecting.
