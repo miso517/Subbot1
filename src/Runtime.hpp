@@ -5,6 +5,7 @@
 #include <subbot/core/Substep.hpp>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -142,9 +143,6 @@ inline void loadSettings() {
         // tick,button,player2,down. New format adds a fractional tick.
         if (fieldCount == 4) {
             std::uint64_t buttonValue = 0;
-            valid = parseUnsigned(fields[0], event.tick) &&
-                parseUnsigned(fields[1], buttonValue) &&
-                parseUnsigned(fields[2], reinterpret_cast<std::uint64_t&>(event.tick)) == false;
             // Parse booleans without aliasing or narrowing surprises.
             std::uint64_t p2Value = 0, downValue = 0;
             valid = parseUnsigned(fields[0], event.tick) &&
