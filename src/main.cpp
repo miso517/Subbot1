@@ -12,6 +12,7 @@
 #include "HoldRepeatMenuItem.hpp"
 #include "SubbotPanel.hpp"
 #include "trajectory/Renderer.hpp"
+#include "trajectory/Simulator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -581,6 +582,38 @@ class $modify(SubbotScheduler, CCScheduler) {
 };
 
 class $modify(SubbotGameLayer, GJBaseGameLayer) {
+    void collisionCheckObjects(
+        PlayerObject* player,
+        std::vector<GameObject*>* objects,
+        int objectCount,
+        float dt
+    ) {
+        auto& simulation = subbot::trajectory::simulator();
+        if (simulation.isFakePlayer(player)) {
+            subbot::trajectory::simphys::collisionCheckObjects(
+                this, player, objects, objectCount, dt
+            );
+            return;
+        }
+        GJBaseGameLayer::collisionCheckObjects(player, objects, objectCount, dt);
+    }
+
+    void teleportPlayer(TeleportPortalObject* portal, PlayerObject* player) {
+        if (subbot::trajectory::simulator().isFakePlayer(player)) {
+            subbot::trajectory::simphys::teleportPlayer(this, portal, player);
+            return;
+        }
+        GJBaseGameLayer::teleportPlayer(portal, player);
+    }
+
+    void flipGravity(PlayerObject* player, bool upsideDown, bool noEffects) {
+        if (subbot::trajectory::simulator().isFakePlayer(player)) {
+            subbot::trajectory::simphys::flipGravity(player, upsideDown);
+            return;
+        }
+        GJBaseGameLayer::flipGravity(player, upsideDown, noEffects);
+    }
+
     static void onModify(auto& self) {
         (void)self.setHookPriority("GJBaseGameLayer::handleButton", Priority::VeryEarly);
         (void)self.setHookPriority("GJBaseGameLayer::getModifiedDelta", Priority::VeryEarly);
@@ -696,6 +729,50 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(SubbotPlayerObject, PlayerObject) {
+    void ringJump(RingObject* ring, bool skipCheck) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::ringJump(this, ring);
+            return;
+        }
+        PlayerObject::ringJump(ring, skipCheck);
+    }
+
+    void bumpPlayer(float force, int objectType, bool noEffects, GameObject* object) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::bumpPlayer(
+                this, force, objectType, !noEffects, object
+            );
+            return;
+        }
+        PlayerObject::bumpPlayer(force, objectType, noEffects, object);
+    }
+
+    void propellPlayer(float force, bool noEffects, int objectType) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::propellPlayer(
+                this, force, noEffects, objectType
+            );
+            return;
+        }
+        PlayerObject::propellPlayer(force, noEffects, objectType);
+    }
+
+    void startDashing(DashRingObject* ring) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::startDashing(this, ring);
+            return;
+        }
+        PlayerObject::startDashing(ring);
+    }
+
+    void stopDashing() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::stopDashing(this);
+            return;
+        }
+        PlayerObject::stopDashing();
+    }
+
     bool pushButton(PlayerButton button) {
         auto& s = subbot::state();
         auto* layer = PlayLayer::get();
@@ -951,6 +1028,8 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         g_trajectoryRenderer.reset(
             subbot::trajectory::Renderer::create(this)
         );
+        if (s.trajectoryEnabled)
+            subbot::trajectory::simulator().init(this);
 
         if (s.cbfEnabled) {
             this->m_clickBetweenSteps = false;
@@ -1038,9 +1117,19 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.hasPreviousTrajectorySample = false;
         s.playbackIndex = 0;
         if (g_trajectoryRenderer) g_trajectoryRenderer->clear();
+        subbot::trajectory::simulator().invalidate();
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        if (subbot::trajectory::simulator().isFakePlayer(player)) {
+            subbot::trajectory::simulator().markDead(player);
+            return;
+        }
+        PlayLayer::destroyPlayer(player, object);
     }
 
     void onExit() {
+        subbot::trajectory::simulator().shutdown();
         g_trajectoryRenderer.reset();
         PlayLayer::onExit();
     }
@@ -1068,107 +1157,50 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         if (!g_trajectoryRenderer) return;
         g_trajectoryRenderer->setVisible(true);
 
-        // Points are transformed into the exact parent used by Silicate's
-        // TrajectoryRenderer (the parent of GD's debug draw node).
-        const auto position = g_trajectoryRenderer->convertPlayerPoint(
-            m_player1, m_player1->getPosition()
-        );
-        const double vy = m_player1->m_yVelocity;
-        const bool samplePhysics = dt > 0.0f;
-        double vx = m_player1->m_isGoingLeft
-            ? -std::abs(static_cast<double>(m_player1->m_playerSpeed))
-            :  std::abs(static_cast<double>(m_player1->m_playerSpeed));
-        double ay = 0.0;
-
-        if (samplePhysics) {
-            if (s.hasPreviousTrajectorySample) {
-                const double sampleDt = std::max(1.0e-4, static_cast<double>(dt));
-                const double sampledVx =
-                    (position.x - s.previousTrajectorySample.position.x) / sampleDt;
-                if (std::isfinite(sampledVx) && std::abs(sampledVx) > 0.01)
-                    vx = sampledVx;
-
-                ay = (vy - s.previousTrajectorySample.verticalVelocity) / sampleDt;
-                ay = std::clamp(ay, -3000.0, 3000.0);
-            }
-
-            if (s.trajectoryTrailEnabled) {
-                s.trail.push_back(position);
-                if (s.trail.size() > subbot::kMaxTrajectoryPoints)
-                    s.trail.erase(s.trail.begin());
-            } else {
-                s.trail.clear();
-            }
-
-            s.prediction.clear();
-            constexpr int kPredictionSegments = 48;
-            const double predictionHorizon = s.trajectoryLength;
-            s.prediction.reserve(kPredictionSegments + 1);
-            s.prediction.push_back(position);
-            for (int i = 1; i <= kPredictionSegments; ++i) {
-                const double t = predictionHorizon *
-                    static_cast<double>(i) / kPredictionSegments;
-                s.prediction.push_back({
-                    static_cast<float>(position.x + vx * t),
-                    static_cast<float>(position.y + vy * t + 0.5 * ay * t * t)
-                });
-            }
-
-            s.previousTrajectorySample = {position, vy};
-            s.hasPreviousTrajectorySample = true;
+        // Trail uses live player positions. Predictions are independently
+        // simulated on hidden PlayerObject clones, never on the live player.
+        if (dt > 0.0f && s.trajectoryTrailEnabled) {
+            s.trail.push_back(g_trajectoryRenderer->convertPlayerPoint(
+                m_player1, m_player1->getPosition()
+            ));
+            if (s.trail.size() > subbot::kMaxTrajectoryPoints)
+                s.trail.erase(s.trail.begin());
+        } else if (!s.trajectoryTrailEnabled) {
+            s.trail.clear();
         }
 
+        subbot::trajectory::simulator().update(this);
+
         std::vector<subbot::trajectory::Path> paths;
-        paths.reserve(3);
+        paths.reserve(s.trail.empty() ? 10 : 11);
 
         if (s.trajectoryTrailEnabled && !s.trail.empty()) {
             subbot::trajectory::Path trail;
-            trail.width = std::max(1.0f, static_cast<float>(s.trajectoryWidth * 0.8));
+            trail.width = std::max(
+                0.75f, static_cast<float>(s.trajectoryWidth * 0.75)
+            );
             trail.color = ccc4f(0.12f, 0.88f, 1.0f, 0.82f);
             trail.points = s.trail;
             paths.push_back(std::move(trail));
         }
 
-        if (s.prediction.size() > 1) {
-            subbot::trajectory::Path outline;
-            outline.width = static_cast<float>(s.trajectoryWidth + 2.8);
-            outline.color = ccc4f(0.035f, 0.055f, 0.08f, 0.96f);
-            outline.points = s.prediction;
-            paths.push_back(std::move(outline));
-
-            subbot::trajectory::Path prediction;
-            prediction.width = static_cast<float>(s.trajectoryWidth);
-            prediction.color = ccc4f(1.0f, 0.68f, 0.18f, 0.96f);
-            prediction.points = s.prediction;
-            paths.push_back(std::move(prediction));
-
-            // Silicate's death-box renderer draws both outer and inner
-            // player outlines. Until its collision simulator is ported, this
-            // rectangle is explicitly a projected player box, not a death box.
-            const auto end = s.prediction.back();
-            const auto size = m_player1->getContentSize();
-            const float halfW = std::max(7.f, size.width * m_player1->getScaleX() * 0.5f);
-            const float halfH = std::max(7.f, size.height * m_player1->getScaleY() * 0.5f);
-            subbot::trajectory::Path boxPath;
-            subbot::trajectory::DeathBox box{};
-            box.rect = {end.x - halfW, end.y - halfH, halfW * 2.f, halfH * 2.f};
-            box.inner = {
-                end.x - halfW * 0.55f, end.y - halfH * 0.55f,
-                halfW * 1.1f, halfH * 1.1f
-            };
-            box.rotation = m_player1->getRotation();
-            box.width = std::max(1.0f, static_cast<float>(s.trajectoryWidth * 0.65));
-            box.rotatedColor = ccc4f(0.02f, 0.035f, 0.05f, 0.98f);
-            box.color = ccc4f(1.0f, 0.84f, 0.42f, 0.98f);
-            box.innerColor = ccc4f(0.02f, 0.035f, 0.05f, 0.72f);
-            boxPath.death = box;
-            paths.push_back(std::move(boxPath));
-        }
+        const auto& predictions = subbot::trajectory::simulator().paths();
+        paths.insert(paths.end(), predictions.begin(), predictions.end());
 
         g_trajectoryRenderer->draw(
             paths,
             subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom)
         );
+    }};
+
+class $modify(SubbotTrajectoryEnhancedGameObject, EnhancedGameObject) {
+    void activatedByPlayer(PlayerObject* player) {
+        auto& simulation = subbot::trajectory::simulator();
+        if (simulation.isFakePlayer(player)) {
+            simulation.rememberActivated(this, player);
+            return;
+        }
+        EnhancedGameObject::activatedByPlayer(player);
     }
 };
 
