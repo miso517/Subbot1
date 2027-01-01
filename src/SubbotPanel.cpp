@@ -1,11 +1,12 @@
 #include "SubbotPanel.hpp"
 #include "Runtime.hpp"
+#include "SlcReplay.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
-#include <subbot/core/Substep.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -13,87 +14,149 @@ using namespace geode::prelude;
 
 namespace subbot::physics {
 void reset();
+void beginBackstepHistory(PlayLayer*);
+void clearBackstepHistory();
+bool stepBackward(PlayLayer*);
 }
 
 bool SubbotPanel::init(float width, float height) {
     if (!Popup::init(width, height, "GJ_square01.png")) return false;
-    setTitle("SUBBOT1", "goldFont.fnt", 0.7f);
+    setTitle("SUBBOT", "goldFont.fnt", 0.65f);
 
+    const auto win = CCDirector::sharedDirector()->getWinSize();
+    const bool compact = width < 500.f;
     const float centerX = width * 0.5f;
-    const float side = width * 0.31f;
-    m_fontScale = std::clamp(width / 760.f, 0.30f, 0.54f);
+    m_fontScale = std::clamp(
+        std::min(width / 720.f, height / 410.f) * 0.58f,
+        0.25f, 0.52f
+    );
 
-    auto* menu = CCMenu::create();
-    if (!menu) return false;
-    menu->setPosition({0.f, 0.f});
-    m_mainLayer->addChild(menu, 20);
+    // A restrained dark surface and grouped controls, inspired by Silicate's
+    // panel hierarchy while remaining native Cocos UI on Android.
+    auto* surface = CCSprite::create("GJ_square01.png");
+    if (surface) {
+        const auto surfaceSize = surface->getContentSize();
+        surface->setScaleX((width - 14.f) / surfaceSize.width);
+        surface->setScaleY((height - 18.f) / surfaceSize.height);
+        surface->setColor(ccc3(19, 25, 33));
+        surface->setOpacity(238);
+        surface->setPosition({centerX, height * 0.5f});
+        m_mainLayer->addChild(surface, -1);
+    }
 
-    auto* title = CCLabelBMFont::create("SUB-FPS", "bigFont.fnt");
-    if (!title) return false;
-    title->setScale(m_fontScale * 0.9f);
-    title->setPosition({centerX, height * 0.88f});
-    m_mainLayer->addChild(title);
+    auto* heading = CCLabelBMFont::create("SUB-FPS", "bigFont.fnt");
+    if (!heading) return false;
+    heading->setScale(m_fontScale * 0.92f);
+    heading->setPosition({centerX, height * 0.855f});
+    m_mainLayer->addChild(heading, 5);
 
-    m_subFpsInput = geode::TextInput::create(width * 0.62f, "240");
+    const float inputWidth = width * (compact ? 0.54f : 0.38f);
+    m_subFpsInput = geode::TextInput::create(inputWidth, "240");
     if (m_subFpsInput) {
-        m_subFpsInput->setPosition({centerX, height * 0.79f});
+        m_subFpsInput->setPosition({centerX, height * 0.775f});
         m_subFpsInput->setString(std::to_string(subbot::state().requestedSubFps));
         m_subFpsInput->setCommonFilter(geode::CommonFilter::Uint);
         m_subFpsInput->setNumericMode(true);
         m_subFpsInput->setMaxCharCount(20);
-        m_subFpsInput->setFontScale(std::clamp(m_fontScale, 0.40f, 0.65f));
+        m_subFpsInput->setFontScale(std::clamp(m_fontScale, 0.28f, 0.54f));
+
+        // Android's soft keyboard does not always emit the Enter callback.
+        // Persist each valid edit as it is typed, and again on submit/focus loss.
+        m_subFpsInput->setCallback([this](std::string const& value) {
+            onSubFpsChanged(value);
+        });
         m_subFpsInput->setEnterCallback([this](std::string const& value) {
             onSubFpsChanged(value);
+        });
+        m_subFpsInput->setFocusCallback([this](geode::TextInput::FocusState state) {
+            if (state == geode::TextInput::FocusState::Unfocused && m_subFpsInput)
+                onSubFpsChanged(m_subFpsInput->getString());
         });
         m_mainLayer->addChild(m_subFpsInput, 20);
     }
 
     m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
     if (!m_statusLabel) return false;
-    m_statusLabel->setScale(m_fontScale * 0.67f);
-    m_statusLabel->setPosition({centerX, height * 0.68f});
-    m_statusLabel->setWidth(width * 0.90f);
+    m_statusLabel->setScale(m_fontScale * 0.72f);
+    m_statusLabel->setPosition({centerX, height * 0.675f});
+    m_statusLabel->setWidth(width * 0.91f);
     m_statusLabel->setAlignment(kCCTextAlignmentCenter);
-    m_mainLayer->addChild(m_statusLabel);
+    m_mainLayer->addChild(m_statusLabel, 10);
 
-    const float row1 = height * 0.56f;
-    const float row2 = height * 0.46f;
-    const float row3 = height * 0.36f;
-    const float row4 = height * 0.26f;
-    const float row5 = height * 0.16f;
-    const float row6 = height * 0.08f;
+    auto* menu = CCMenu::create();
+    if (!menu) return false;
+    menu->setPosition({0.f, 0.f});
+    m_mainLayer->addChild(menu, 30);
 
-    addTextButton(menu, "RECORD", centerX - side, row1,
-        menu_selector(SubbotPanel::onRecord));
-    addTextButton(menu, "STOP", centerX, row1,
-        menu_selector(SubbotPanel::onStop));
-    addTextButton(menu, "PLAY", centerX + side, row1,
-        menu_selector(SubbotPanel::onPlay));
+    const float buttonHeight = height * (compact ? 0.064f : 0.088f);
+    if (compact) {
+        const float leftX = width * 0.275f;
+        const float rightX = width * 0.725f;
+        const std::array<float, 6> rows = {
+            height * 0.565f, height * 0.485f, height * 0.405f,
+            height * 0.325f, height * 0.245f, height * 0.165f
+        };
+        const float buttonWidth = width * 0.43f;
 
-    addTextButton(menu, "STEPPER", centerX - side * 0.55f, row2,
-        menu_selector(SubbotPanel::onToggleStepper));
-    addTextButton(menu, "PAUSE / RUN", centerX + side * 0.55f, row2,
-        menu_selector(SubbotPanel::onTogglePause));
+        addTextButton(menu, "RECORD", leftX, rows[0], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onRecord));
+        addTextButton(menu, "STOP", rightX, rows[0], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStop));
+        addTextButton(menu, "PLAY", leftX, rows[1], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onPlay));
+        addTextButton(menu, "CBF", rightX, rows[1], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onToggleCBF));
+        addTextButton(menu, "TRAJECTORY", leftX, rows[2], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onToggleTrajectory));
+        addTextButton(menu, "STEPPER", rightX, rows[2], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onToggleStepper));
+        addTextButton(menu, "STEP SUB", leftX, rows[3], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStepSubstep));
+        addTextButton(menu, "STEP FRAME", rightX, rows[3], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStepFrame));
+        addTextButton(menu, "STEP TICK", leftX, rows[4], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStepTick));
+        addTextButton(menu, "BACK", rightX, rows[4], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onBackstep));
+        addTextButton(menu, "PAUSE / RUN", leftX, rows[5], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onTogglePause));
+        addTextButton(menu, "SAVE .SLC", rightX, rows[5], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onExportSlc));
+    } else {
+        const float leftX = width * 0.19f;
+        const float middleX = width * 0.50f;
+        const float rightX = width * 0.81f;
+        const float buttonWidth = width * 0.285f;
+        const std::array<float, 4> rows = {
+            height * 0.535f, height * 0.405f,
+            height * 0.275f, height * 0.145f
+        };
 
-    addTextButton(menu, "CURSOR -TICK", centerX - side * 0.55f, row3,
-        menu_selector(SubbotPanel::onCursorBack));
-    addTextButton(menu, "CURSOR +TICK", centerX + side * 0.55f, row3,
-        menu_selector(SubbotPanel::onCursorForward));
-
-    addTextButton(menu, "CURSOR -SUB", centerX - side * 0.55f, row4,
-        menu_selector(SubbotPanel::onCursorSubBack));
-    addTextButton(menu, "CURSOR +SUB", centerX + side * 0.55f, row4,
-        menu_selector(SubbotPanel::onCursorSubForward));
-
-    addTextButton(menu, "STEP FRAME", centerX - side * 0.55f, row5,
-        menu_selector(SubbotPanel::onStepFrame));
-    addTextButton(menu, "STEP TICK", centerX + side * 0.55f, row5,
-        menu_selector(SubbotPanel::onStepTick));
-
-    addTextButton(menu, "CBF", centerX - side * 0.55f, row6,
-        menu_selector(SubbotPanel::onToggleCBF));
-    addTextButton(menu, "TRAJECTORY", centerX + side * 0.55f, row6,
-        menu_selector(SubbotPanel::onToggleTrajectory));
+        addTextButton(menu, "RECORD", leftX, rows[0], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onRecord));
+        addTextButton(menu, "STOP", middleX, rows[0], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStop));
+        addTextButton(menu, "PLAY", rightX, rows[0], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onPlay));
+        addTextButton(menu, "CBF", leftX, rows[1], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onToggleCBF));
+        addTextButton(menu, "TRAJECTORY", middleX, rows[1], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onToggleTrajectory));
+        addTextButton(menu, "STEPPER", rightX, rows[1], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onToggleStepper));
+        addTextButton(menu, "STEP SUB", leftX, rows[2], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStepSubstep));
+        addTextButton(menu, "STEP FRAME", middleX, rows[2], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStepFrame));
+        addTextButton(menu, "STEP TICK", rightX, rows[2], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onStepTick));
+        addTextButton(menu, "BACK", leftX, rows[3], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onBackstep));
+        addTextButton(menu, "PAUSE / RUN", middleX, rows[3], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onTogglePause));
+        addTextButton(menu, "SAVE .SLC", rightX, rows[3], buttonWidth, buttonHeight,
+            menu_selector(SubbotPanel::onExportSlc));
+    }
 
     refreshStatus();
     return true;
@@ -101,8 +164,8 @@ bool SubbotPanel::init(float width, float height) {
 
 SubbotPanel* SubbotPanel::create() {
     const auto win = CCDirector::sharedDirector()->getWinSize();
-    const float width = std::clamp(win.width * 0.94f, 230.f, 560.f);
-    const float height = std::clamp(win.height * 0.90f, 330.f, 680.f);
+    const float width = std::clamp(win.width * 0.95f, 280.f, 720.f);
+    const float height = std::clamp(win.height * 0.92f, 260.f, 650.f);
     auto* ret = new SubbotPanel();
     if (ret && ret->init(width, height)) {
         ret->autorelease();
@@ -113,12 +176,33 @@ SubbotPanel* SubbotPanel::create() {
 }
 
 CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
-    CCMenu* menu, const char* text, float x, float y, SEL_MenuHandler callback
+    CCMenu* menu,
+    const char* text,
+    float x,
+    float y,
+    float buttonWidth,
+    float buttonHeight,
+    SEL_MenuHandler callback
 ) {
+    auto* background = CCSprite::create("GJ_square01.png");
+    if (!background) return nullptr;
+    const auto natural = background->getContentSize();
+    if (natural.width > 0.f && natural.height > 0.f) {
+        background->setScaleX(buttonWidth / natural.width);
+        background->setScaleY(buttonHeight / natural.height);
+    }
+    background->setColor(ccc3(43, 56, 70));
+    background->setOpacity(255);
+
     auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
     if (!label) return nullptr;
-    label->setScale(m_fontScale);
-    auto* item = CCMenuItemSpriteExtra::create(label, this, callback);
+    const float fit = (buttonWidth * 0.84f) /
+        std::max(1.f, label->getContentSize().width);
+    label->setScale(std::clamp(std::min(m_fontScale, fit), 0.18f, 0.48f));
+    label->setPosition({natural.width * 0.5f, natural.height * 0.5f});
+    background->addChild(label, 2);
+
+    auto* item = CCMenuItemSpriteExtra::create(background, this, callback);
     if (!item) return nullptr;
     item->setPosition({x, y});
     menu->addChild(item);
@@ -131,15 +215,17 @@ void SubbotPanel::refreshStatus() {
     const std::string mode = s.recording ? "REC" : (s.playing ? "PLAY" : "IDLE");
     const std::string stepper = !s.stepperEnabled ? "OFF" :
         (s.stepperPaused ? "PAUSED" : "RUNNING");
+    const auto subdivisions = subbot::substepsPerPhysicsTick();
+    const auto actualRate = static_cast<std::uint64_t>(240) * subdivisions;
     const auto status = fmt::format(
-        "{} | CBF {} | TRAJ {} | STEP {}\n"
-        "MACRO {} | FRAME {} | SUBSTEP {}\n"
-        "REQUEST {} | EXEC {} / TICK{}",
+        "{}  |  CBF {}  |  TRAJ {}  |  STEP {}\\n"
+        "EVENTS {}  |  TICK {}  |  SUB {} / {}\\n"
+        "REQUEST {}  |  ACTUAL {}  |  {}",
         mode, s.cbfEnabled ? "ON" : "OFF",
         s.trajectoryEnabled ? "ON" : "OFF", stepper,
         s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
-        s.requestedSubFps, subbot::substepsPerPhysicsTick(),
-        s.rateCapped ? " (CAPPED)" : ""
+        subdivisions, s.requestedSubFps, actualRate,
+        s.rateCapped ? "CAPPED FOR MOBILE" : "SLC V3 READY"
     );
     m_statusLabel->setString(status.c_str());
 }
@@ -147,11 +233,19 @@ void SubbotPanel::refreshStatus() {
 void SubbotPanel::onSubFpsChanged(std::string const& value) {
     std::uint64_t parsed = 0;
     if (!subbot::core::parseSubFps(value, parsed)) {
-        m_statusLabel->setString("Enter a non-zero uint64 value.");
+        if (m_statusLabel)
+            m_statusLabel->setString("Enter a non-zero unsigned 64-bit value.");
         return;
     }
-    subbot::state().requestedSubFps = parsed;
-    subbot::saveSettings();
+
+    auto& s = subbot::state();
+    if (s.requestedSubFps != parsed) {
+        s.requestedSubFps = parsed;
+        s.stepperSubstepIndex = 0;
+        s.pendingAdvance = subbot::StepAdvance::None;
+        subbot::physics::reset();
+        subbot::saveSettings();
+    }
     refreshStatus();
 }
 
@@ -167,7 +261,16 @@ void SubbotPanel::onRecord(CCObject*) {
 
 void SubbotPanel::onStop(CCObject*) {
     auto& s = subbot::state();
-    if (s.recording) subbot::stopRecording();
+    if (s.recording) {
+        subbot::stopRecording();
+        std::string path, error;
+        if (subbot::slc::saveV3ToModFolder(
+                s.macro, subbot::substepsPerPhysicsTick(), &path, &error)) {
+            Notification::create("Saved Subbot1.slc", NotificationIcon::Success)->show();
+        } else {
+            log::error("Unable to save SLC replay: {}", error);
+        }
+    }
     s.playing = false;
     refreshStatus();
 }
@@ -188,8 +291,6 @@ void SubbotPanel::onToggleCBF(CCObject*) {
     auto& s = subbot::state();
     s.cbfEnabled = !s.cbfEnabled;
     if (auto* layer = PlayLayer::get()) {
-        // Drop commands timestamped under the previous mode. The queue is
-        // rebuilt on the next update so toggling CBF cannot replay stale taps.
         layer->m_queuedButtons.clear();
         if (s.cbfEnabled) {
             layer->m_clickBetweenSteps = false;
@@ -210,7 +311,8 @@ void SubbotPanel::onToggleTrajectory(CCObject*) {
 
 void SubbotPanel::onToggleStepper(CCObject*) {
     auto& s = subbot::state();
-    if (!PlayLayer::get()) {
+    auto* layer = PlayLayer::get();
+    if (!layer) {
         FLAlertLayer::create("Subbot1", "Enter a level before enabling the stepper.", "OK")->show();
         return;
     }
@@ -218,9 +320,12 @@ void SubbotPanel::onToggleStepper(CCObject*) {
     s.stepperEnabled = !s.stepperEnabled;
     s.stepperPaused = s.stepperEnabled;
     s.pendingAdvance = subbot::StepAdvance::None;
-    if (!s.stepperEnabled) {
-        s.stepperPaused = false;
-        s.pendingAdvance = subbot::StepAdvance::None;
+    s.stepperSubstepIndex = 0;
+    if (s.stepperEnabled) {
+        subbot::physics::beginBackstepHistory(layer);
+    } else {
+        subbot::physics::clearBackstepHistory();
+        subbot::physics::reset();
     }
     refreshStatus();
 }
@@ -237,24 +342,81 @@ void SubbotPanel::onTogglePause(CCObject*) {
     refreshStatus();
 }
 
-void SubbotPanel::onStepFrame(CCObject*) {
+void SubbotPanel::onStepSubstep(CCObject*) {
     auto& s = subbot::state();
-    if (!s.stepperEnabled || !s.stepperPaused) {
-        FLAlertLayer::create("Subbot1", "Pause the game with STEPPER enabled first.", "OK")->show();
+    auto* layer = PlayLayer::get();
+    if (!layer) {
+        FLAlertLayer::create("Subbot1", "Enter a level first.", "OK")->show();
         return;
     }
+    if (!s.stepperEnabled) {
+        s.stepperEnabled = true;
+        subbot::physics::beginBackstepHistory(layer);
+    }
+    s.stepperPaused = true;
+    s.pendingAdvance = subbot::StepAdvance::Substep;
+    refreshStatus();
+}
+
+void SubbotPanel::onStepFrame(CCObject*) {
+    auto& s = subbot::state();
+    auto* layer = PlayLayer::get();
+    if (!layer) {
+        FLAlertLayer::create("Subbot1", "Enter a level first.", "OK")->show();
+        return;
+    }
+    if (!s.stepperEnabled) {
+        s.stepperEnabled = true;
+        subbot::physics::beginBackstepHistory(layer);
+    }
+    s.stepperPaused = true;
     s.pendingAdvance = subbot::StepAdvance::Frame;
     refreshStatus();
 }
 
 void SubbotPanel::onStepTick(CCObject*) {
     auto& s = subbot::state();
-    if (!s.stepperEnabled || !s.stepperPaused) {
-        FLAlertLayer::create("Subbot1", "Pause the game with STEPPER enabled first.", "OK")->show();
+    auto* layer = PlayLayer::get();
+    if (!layer) {
+        FLAlertLayer::create("Subbot1", "Enter a level first.", "OK")->show();
         return;
     }
+    if (!s.stepperEnabled) {
+        s.stepperEnabled = true;
+        subbot::physics::beginBackstepHistory(layer);
+    }
+    s.stepperPaused = true;
     s.pendingAdvance = subbot::StepAdvance::PhysicsTick;
     refreshStatus();
+}
+
+void SubbotPanel::onBackstep(CCObject*) {
+    auto* layer = PlayLayer::get();
+    if (!subbot::physics::stepBackward(layer)) {
+        FLAlertLayer::create(
+            "Subbot1",
+            "No earlier saved state. Enable the stepper and advance at least once.",
+            "OK"
+        )->show();
+    }
+    refreshStatus();
+}
+
+void SubbotPanel::onExportSlc(CCObject*) {
+    const auto& s = subbot::state();
+    std::string path, error;
+    if (!subbot::slc::saveV3ToModFolder(
+            s.macro, subbot::substepsPerPhysicsTick(), &path, &error)) {
+        FLAlertLayer::create("SLC export failed", error.c_str(), "OK")->show();
+        return;
+    }
+
+    geode::utils::file::openFolder(geode::Mod::get()->getSaveDir());
+    FLAlertLayer::create(
+        "SLC exported",
+        fmt::format("Saved compatible SLC3 replay to:\\n{}", path).c_str(),
+        "OK"
+    )->show();
 }
 
 void SubbotPanel::onCursorBack(CCObject*) {
