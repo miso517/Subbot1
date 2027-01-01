@@ -286,15 +286,30 @@ void buildStepQueue(
         // Touches received while paused are delivered at the start of the
         // next explicit manual advance, never against the frozen game state.
         if (tickIndex == 0 && allowFirstFrame && !pausedTouchInputs.empty()) {
-            // Deliver one edge per explicit advance. A tap produces DOWN and
-            // UP while the simulation is frozen; dispatching both in this
-            // same 240 Hz subdivision cancels the press before PlayerObject
-            // gets a meaningful physics update. Keep the other edge queued
-            // for the next button press (next substep/frame).
+            // Keep a tap's DOWN and UP edges on separate explicit advances.
+            // This gives PlayerObject one real physics update with the button
+            // held instead of cancelling the two edges in the same substep.
             const auto touchInput = pausedTouchInputs.front();
             pausedTouchInputs.erase(pausedTouchInputs.begin());
             addBoundary(boundaries, 0.0,
                 manualSubstep ? segmentIndex + 1 : 1, &touchInput);
+
+            // Paused input is captured before the normal recording path can
+            // observe it, so store it here at the exact requested substep.
+            if (s.recording && firstTick >= s.recordStartStep &&
+                s.macro.size() < subbot::kMaxMacroEvents) {
+                const double timelineFraction = manualSubstep
+                    ? static_cast<double>(segmentIndex) /
+                        static_cast<double>(totalSubdivisions)
+                    : 0.0;
+                s.macro.push_back({
+                    firstTick - s.recordStartStep,
+                    timelineFraction,
+                    touchInput.button,
+                    touchInput.player2,
+                    touchInput.down
+                });
+            }
         }
 
         // The configured Sub-FPS count is advanced one subdivision at a time.
@@ -451,20 +466,40 @@ void buildStepQueue(
     }
 }
 
+void dispatchInputAtPhysicsBoundary(PlayLayer* layer, const TimedInput& input) {
+    if (!layer) return;
+
+    // handleButton() normally queues a PlayerButtonCommand for
+    // processCommands(). This function is called from inside PlayerObject's
+    // update loop, after processCommands() has already run for this rendered
+    // update. A queued command would therefore be discarded while paused.
+    // PlayerObject::pushButton/releaseButton update the real player's input
+    // state immediately, before the next physics segment is simulated.
+    auto* player = input.player2 ? layer->m_player2 : layer->m_player1;
+    if (!player) return;
+
+    const auto button = static_cast<PlayerButton>(input.button);
+    if (input.down) {
+        player->pushButton(button);
+    } else {
+        player->releaseButton(button);
+    }
+}
+
 Step popStepQueue() {
     auto& s = state();
     auto* layer = PlayLayer::get();
 
-    // The input attached to the previous segment is applied at its boundary,
-    // immediately before the next player-physics segment.
+    // Apply each input at the physics boundary, immediately before the next
+    // player update. Do not route it through handleButton(): that API queues
+    // commands for the next processCommands() pass, which does not happen
+    // until after this manual step has finished.
     if (layer && !pendingInputs.empty()) {
         s.activePhysicsTick = pendingTick;
         s.activeFraction = pendingFraction;
         s.activeSubstep = pendingSubstep;
         for (const auto& input : pendingInputs) {
-            s.injecting = input.synthetic;
-            layer->handleButton(input.down, input.button, !input.player2);
-            s.injecting = false;
+            dispatchInputAtPhysicsBoundary(layer, input);
         }
     }
     pendingInputs.clear();
