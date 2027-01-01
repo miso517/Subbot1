@@ -294,10 +294,9 @@ void buildStepQueue(
         std::vector<Boundary> boundaries;
         boundaries.reserve(8);
 
-        // Paused touch edges are re-injected through PlayLayer::pushButton /
-        // releaseButton by the scheduler immediately before this update. They
-        // are therefore processed by GD's own queued-button/CBF path here,
-        // rather than becoming a late PlayerObject call after processCommands.
+        // Paused touch edges are captured by the scheduler and applied
+        // to PlayerObject directly before this manual physics update. They
+        // do not belong in the timestamp queue a second time.
 
 
         // The configured Sub-FPS count is advanced one subdivision at a time.
