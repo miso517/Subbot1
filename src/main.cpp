@@ -975,8 +975,9 @@ class $modify(SubbotPlayLayer, PlayLayer) {
     }
 
     void onHudBack(CCObject*) {
-        if (!subbot::physics::stepBackward(PlayLayer::get()))
-            FLAlertLayer::create("Subbot1", "No earlier saved substep is available.", "OK")->show();
+        // Hold-repeat can call this continuously; do not open an alert on
+        // every repeat when there is no history to restore.
+        (void)subbot::physics::stepBackward(PlayLayer::get());
     }
 
     void onHudToggle(CCObject*) {
