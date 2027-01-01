@@ -999,14 +999,17 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             return;
         }
 
-        // Player coordinates are local to the player's actual parent (the
-        // transformed object layer). Drawing them on PlayLayer itself loses
-        // the camera/object-layer transform and can put the path off-screen.
-        auto* playerParent = m_player1->getParent();
-        if (!playerParent) return;
+        // Match Silicate's renderer placement: a draw node is a sibling of
+        // GD's debug draw layer, never a child of the batched player sprites.
+        // CCSpriteBatchNode only batches sprites and is not a safe parent for
+        // CCDrawNode. Convert the player's world position into this renderer
+        // parent's local coordinates so camera/object-layer transforms match.
+        auto* rendererParent = m_debugDrawNode ? m_debugDrawNode->getParent() : nullptr;
+        if (!rendererParent) rendererParent = m_objectLayer;
+        if (!rendererParent) return;
 
         auto* node = typeinfo_cast<CCDrawNode*>(
-            playerParent->getChildByID("subbot-trajectory")
+            rendererParent->getChildByID("subbot-trajectory")
         );
         if (!node) {
             node = CCDrawNode::create();
@@ -1014,10 +1017,13 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             node->setID("subbot-trajectory");
             node->setPosition({0.f, 0.f});
             node->setVisible(true);
-            playerParent->addChild(node, 10000);
+            node->setBlendFunc(ccBlendFunc{770, 771});
+            const int z = m_uiLayer ? m_uiLayer->getZOrder() + 10000 : 10000;
+            rendererParent->addChild(node, z);
         }
 
-        const auto position = m_player1->getPosition();
+        const auto worldPosition = m_player1->convertToWorldSpace({0.f, 0.f});
+        const auto position = rendererParent->convertToNodeSpace(worldPosition);
         const double vy = m_player1->m_yVelocity;
         const bool samplePhysics = dt > 0.0f;
         double vx = m_player1->m_isGoingLeft
@@ -1070,15 +1076,41 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 ccc4f(0.12f, 0.88f, 1.0f, alpha));
         }
 
-        // Amber forward estimate. The path is deliberately visible even
-        // before two history samples are available. It remains a kinematic
-        // estimate; full Silicate collision/trigger simulation is separate.
+        // Draw a dark outer stroke and a bright inner stroke. This makes
+        // the prediction readable over both bright and dark level objects.
+        // The player outline at the current sample also confirms the renderer
+        // is aligned to the same transformed layer as the game.
         for (std::size_t i = 1; i < s.prediction.size(); ++i) {
-            const float alpha = 0.88f *
+            const float alpha = 0.96f *
                 (1.0f - static_cast<float>(i) /
                 static_cast<float>(s.prediction.size()));
-            node->drawSegment(s.prediction[i - 1], s.prediction[i], 1.8f,
+            node->drawSegment(s.prediction[i - 1], s.prediction[i], 5.0f,
+                ccc4f(0.035f, 0.055f, 0.08f, alpha));
+            node->drawSegment(s.prediction[i - 1], s.prediction[i], 2.2f,
                 ccc4f(1.0f, 0.68f, 0.18f, alpha));
+        }
+
+        // Silicate draws the predicted death box at the end of a simulated
+        // trajectory. Until the collision-aware simulator is ported, show a
+        // clear player-sized endpoint outline rather than implying collisions
+        // have been simulated.
+        if (!s.prediction.empty()) {
+            const auto end = s.prediction.back();
+            const auto size = m_player1->getContentSize();
+            const float halfW = std::max(7.f, size.width * m_player1->getScaleX() * 0.5f);
+            const float halfH = std::max(7.f, size.height * m_player1->getScaleY() * 0.5f);
+            const cocos2d::CCPoint corners[4] = {
+                {end.x - halfW, end.y - halfH},
+                {end.x + halfW, end.y - halfH},
+                {end.x + halfW, end.y + halfH},
+                {end.x - halfW, end.y + halfH}
+            };
+            for (int i = 0; i < 4; ++i) {
+                const auto& a = corners[i];
+                const auto& b = corners[(i + 1) % 4];
+                node->drawSegment(a, b, 3.0f, ccc4f(0.02f, 0.035f, 0.05f, 0.96f));
+                node->drawSegment(a, b, 1.25f, ccc4f(1.0f, 0.84f, 0.42f, 1.0f));
+            }
         }
     }
 };
