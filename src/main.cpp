@@ -1175,7 +1175,20 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         PlayLayer::update(dt);
         auto& s = subbot::state();
 
-        if (!s.trajectoryEnabled || !m_player1) {
+        if (!m_player1) {
+            s.trail.clear();
+            s.prediction.clear();
+            s.hasPreviousTrajectorySample = false;
+            if (g_trajectoryRenderer) {
+                g_trajectoryRenderer->clear();
+                g_trajectoryRenderer->setVisible(false);
+            }
+            return;
+        }
+
+        // Hitboxes are independent of trajectory prediction: the overlay must
+        // remain available when the trajectory toggle is off.
+        if (!s.trajectoryEnabled && !s.hitboxesEnabled) {
             s.trail.clear();
             s.prediction.clear();
             s.hasPreviousTrajectorySample = false;
@@ -1196,17 +1209,19 @@ class $modify(SubbotPlayLayer, PlayLayer) {
 
         // Trail uses live player positions. Predictions are independently
         // simulated on hidden PlayerObject clones, never on the live player.
-        if (dt > 0.0f && s.trajectoryTrailEnabled) {
+        if (s.trajectoryEnabled && dt > 0.0f && s.trajectoryTrailEnabled) {
             s.trail.push_back(g_trajectoryRenderer->convertPlayerPoint(
                 m_player1, m_player1->getPosition()
             ));
             if (s.trail.size() > subbot::kMaxTrajectoryPoints)
                 s.trail.erase(s.trail.begin());
-        } else if (!s.trajectoryTrailEnabled) {
+        } else if (!s.trajectoryEnabled || !s.trajectoryTrailEnabled) {
             s.trail.clear();
         }
 
-        subbot::trajectory::simulator().update(this);
+        if (s.trajectoryEnabled) {
+            subbot::trajectory::simulator().update(this);
+        }
 
         std::vector<subbot::trajectory::Path> paths;
         paths.reserve(s.trail.empty() ? 10 : 11);
@@ -1221,12 +1236,18 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             paths.push_back(std::move(trail));
         }
 
-        const auto& predictions = subbot::trajectory::simulator().paths();
-        paths.insert(paths.end(), predictions.begin(), predictions.end());
+        if (s.trajectoryEnabled) {
+            const auto& predictions = subbot::trajectory::simulator().paths();
+            paths.insert(paths.end(), predictions.begin(), predictions.end());
+        }
 
         g_trajectoryRenderer->draw(
             paths,
-            subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom)
+            subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom),
+            this,
+            s.hitboxesEnabled,
+            s.hitboxTrailEnabled,
+            dt
         );
     }
 };
