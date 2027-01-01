@@ -285,10 +285,10 @@ void buildStepQueue(
 
         // Touches received while paused are delivered at the start of the
         // next explicit manual advance, never against the frozen game state.
-        if (tickIndex == 0 && manualSubstep && !pausedTouchInputs.empty()) {
+        if (tickIndex == 0 && allowFirstFrame && !pausedTouchInputs.empty()) {
             Boundary touchBoundary{};
             touchBoundary.fraction = 0.0;
-            touchBoundary.substep = segmentIndex + 1;
+            touchBoundary.substep = manualSubstep ? segmentIndex + 1 : 1;
             touchBoundary.inputs = std::move(pausedTouchInputs);
             pausedTouchInputs.clear();
             boundaries.push_back(std::move(touchBoundary));
