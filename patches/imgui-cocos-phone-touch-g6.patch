@@ -24,6 +24,7 @@
  
  		// add mouse source events, so imgui can handle touches right
 -		if (geode::cocos::getMousePos().isZero()) {
++		// Always route the active phone touch into ImGui.
 +		{
  			// touch->getLocation() can be different from geode::cocos::getMousePos()!
  			const auto pos = ImGuiCocos::cocosToFrame(touch->getLocation());
