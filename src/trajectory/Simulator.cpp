@@ -204,11 +204,8 @@ void Simulator::copyPlayerState(PlayerObject* destination, PlayerObject* source)
     destination->m_isDead = false;
     destination->m_isOutOfBounds = false;
     destination->m_holdingButtons = source->m_holdingButtons;
-    destination->m_maybeLastGroundObject = nullptr;
-    if (destination->m_touchingRings)
-        destination->m_touchingRings->removeAllObjects();
-    destination->m_touchedRings.clear();
-    destination->m_usedRings.clear();
+    // Keep checkpoint-copied touching/used ring and slope-ground state.
+    // Clearing these changes orb reuse and slope collision predictions.
     destination->setVisible(false);
 }
 
