@@ -557,7 +557,9 @@ void drawPanel(PlayLayer* layer, float scale) {
 void draw() {
     auto& io = ImGui::GetIO();
     const auto minDimension = std::max(1.0f, std::min(io.DisplaySize.x, io.DisplaySize.y));
-    const float scale = std::clamp(minDimension / 650.0f, 0.78f, 1.15f);
+    // On mobile, imgui-cocos exposes a 400-unit short edge after frame scaling.
+    // Desktop keeps native pixels and grows only modestly in larger windows.
+    const float scale = std::clamp(minDimension / 400.0f, 0.78f, 1.15f);
     if (std::abs(scale - g_lastScale) > 0.01f) {
         ImGui::GetStyle().ScaleAllSizes(scale / g_lastScale);
         io.FontGlobalScale = scale;
@@ -574,6 +576,21 @@ void draw() {
     if (g_panelOpen) drawPanel(layer, scale);
     else if (layer) drawMiniDock(layer, scale);
     pruneHoldStates();
+}
+
+float deviceScale() {
+#if defined(GEODE_IS_MOBILE)
+    auto* director = CCDirector::sharedDirector();
+    auto* view = director ? director->getOpenGLView() : nullptr;
+    if (!view) return 1.0f;
+    const auto frame = view->getFrameSize();
+    const float shortSide = std::min(frame.width, frame.height);
+    return shortSide > 0.0f
+        ? std::clamp(shortSide / 400.0f, 1.0f, 6.0f)
+        : 1.0f;
+#else
+    return 1.0f;
+#endif
 }
 
 void setupStyle() {
@@ -615,6 +632,7 @@ void setupStyle() {
 } // namespace
 
 void initialize() {
+    ImGuiCocos::setFrameScale(deviceScale());
     ImGuiCocos::get()
         .setup([] { setupStyle(); })
         .draw([] { draw(); });
