@@ -117,11 +117,11 @@ private:
         );
         m_repeatElapsed -= static_cast<double>(elapsedRepeats) * interval;
 
-        // Consecutive substeps are consumed as one timed burst by the
-        // scheduler/player hooks. A bounded burst keeps 12x responsive on
-        // Android without allowing an unbounded catch-up after a stall.
+        // A 250 ms clamped scheduler stall at 360 actions/second is at
+        // most 90 advances. Preserve that elapsed repeat count rather than
+        // silently reducing the selected multiplier on slower devices.
         repeatCount = std::min<std::uint64_t>(
-            12, repeatCount + elapsedRepeats
+            96, repeatCount + elapsedRepeats
         );
         for (std::uint64_t i = 0; i < repeatCount; ++i)
             dispatchStep();
