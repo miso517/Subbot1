@@ -14,6 +14,7 @@
 #include "SubbotPanel.hpp"
 #include "trajectory/Renderer.hpp"
 #include "trajectory/Simulator.hpp"
+#include "trajectory/Hitboxes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@ using namespace geode::prelude;
 
 namespace {
 std::unique_ptr<subbot::trajectory::Renderer> g_trajectoryRenderer;
+subbot::trajectory::Hitboxes g_hitboxes;
 
 cocos2d::CCDrawNode* makeHudGlassSurface(
     float width,
@@ -1123,6 +1125,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         g_trajectoryRenderer.reset(
             subbot::trajectory::Renderer::create(this)
         );
+        g_hitboxes.init(this);
         if (s.trajectoryEnabled)
             subbot::trajectory::simulator().init(this);
 
@@ -1237,6 +1240,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.hasPreviousTrajectorySample = false;
         s.playbackIndex = 0;
         if (g_trajectoryRenderer) g_trajectoryRenderer->clear();
+        g_hitboxes.clearTrail();
         subbot::trajectory::simulator().invalidate();
     }
 
@@ -1249,6 +1253,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
     }
 
     void onExit() {
+        g_hitboxes.destroy();
         subbot::trajectory::simulator().shutdown();
         g_trajectoryRenderer.reset();
         PlayLayer::onExit();
@@ -1257,6 +1262,8 @@ class $modify(SubbotPlayLayer, PlayLayer) {
     void update(float dt) {
         PlayLayer::update(dt);
         auto& s = subbot::state();
+        g_hitboxes.attach(this);
+        g_hitboxes.saveToTrail(this, dt);
 
         if (!m_player1) {
             s.trail.clear();
