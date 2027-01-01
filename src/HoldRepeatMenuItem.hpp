@@ -80,7 +80,7 @@ private:
         const double frequency = std::clamp(
             std::isfinite(settings.holdRepeatRate)
                 ? settings.holdRepeatRate : 30.0,
-            1.0, 1000.0
+            1.0, 240.0
         );
         const double holdDelay = std::clamp(
             std::isfinite(settings.holdRepeatDelayMs)
