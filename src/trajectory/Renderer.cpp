@@ -149,14 +149,27 @@ static void drawRotatedRect(CCDrawNode* node, CCRect const& rect, float angle,
     );
 }
 
-static void drawPlayerHitboxes(CCDrawNode* node, PlayerObject* player, float width) {
-    if (!node || !player || player->m_isDead) return;
+static void drawPlayerHitboxes(
+    CCDrawNode* node, PlayerObject* player, float width, bool player2 = false
+) {
+    if (!node || !player) return;
 
-    const ccColor4F outer = ccc4f(1.0f, 0.24f, 0.30f, 0.96f);
-    const ccColor4F inner = ccc4f(0.18f, 0.62f, 1.0f, 0.92f);
-    const ccColor4F rotated = ccc4f(1.0f, 0.56f, 0.12f, 0.92f);
+    const ccColor4F outer = player->m_isDead
+        ? ccc4f(1.0f, 0.18f, 0.64f, 0.96f)
+        : (player2 ? ccc4f(1.0f, 0.64f, 0.18f, 0.96f)
+                   : ccc4f(1.0f, 0.24f, 0.30f, 0.96f));
+    const ccColor4F inner = player2
+        ? ccc4f(1.0f, 0.82f, 0.36f, 0.92f)
+        : ccc4f(0.18f, 0.62f, 1.0f, 0.92f);
+    const ccColor4F rotated = player2
+        ? ccc4f(1.0f, 0.78f, 0.30f, 0.92f)
+        : ccc4f(0.18f, 0.92f, 0.78f, 0.92f);
+    const ccColor4F circle = player2
+        ? ccc4f(1.0f, 0.90f, 0.42f, 0.88f)
+        : ccc4f(0.54f, 0.80f, 1.0f, 0.88f);
 
-    node->drawRect(player->getObjectRect(), {0.f, 0.f, 0.f, 0.f}, width, outer);
+    const auto rect = player->getObjectRect();
+    node->drawRect(rect, {0.f, 0.f, 0.f, 0.f}, width, outer);
     node->drawRect(player->getObjectRect(0.3f, 0.3f),
         {0.f, 0.f, 0.f, 0.f}, width * 0.8f, inner);
 
@@ -164,6 +177,20 @@ static void drawPlayerHitboxes(CCDrawNode* node, PlayerObject* player, float wid
         node->drawPolygon(
             box->m_corners.data(), 4,
             {0.f, 0.f, 0.f, 0.f}, width, rotated
+        );
+    }
+
+    const float radius = rect.size.width * 0.5f;
+    if (radius > 0.f) {
+        const auto segments = static_cast<unsigned int>(std::clamp(
+            std::max(radius, 8.f) * 2.f *
+                std::sqrt(std::max(0.1f, PlayLayer::get()
+                    ? PlayLayer::get()->m_gameState.m_cameraZoom : 1.f)),
+            16.f, 96.f
+        ));
+        node->drawCircle(
+            player->getPosition(), radius,
+            {0.f, 0.f, 0.f, 0.f}, width * 0.65f, circle, segments
         );
     }
 }
@@ -367,9 +394,9 @@ void Renderer::draw(
 
         const float hitboxWidth = 0.65f / zoom;
         drawLevelHitboxes(m_node, gameLayer, hitboxWidth);
-        drawPlayerHitboxes(m_node, gameLayer->m_player1, hitboxWidth);
+        drawPlayerHitboxes(m_node, gameLayer->m_player1, hitboxWidth, false);
         if (gameLayer->m_gameState.m_isDualMode)
-            drawPlayerHitboxes(m_node, gameLayer->m_player2, hitboxWidth);
+            drawPlayerHitboxes(m_node, gameLayer->m_player2, hitboxWidth, true);
     } else {
         for (auto& trail : m_hitboxTrail) trail.clear();
     }
