@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <Geode/cocos/CCDirector.h>
 
 using namespace geode::prelude;
 
@@ -152,6 +153,33 @@ void iterateVisibleObjects(GJBaseGameLayer* layer, Callback&& callback) {
     }
 }
 
+cocos2d::CCRect objectSpaceViewport(cocos2d::CCNode* objectLayer) {
+    if (!objectLayer) return {};
+    auto* director = CCDirector::sharedDirector();
+    if (!director) return {};
+
+    const auto size = director->getWinSize();
+    const auto worldToObject = objectLayer->worldToNodeTransform();
+    const std::array<CCPoint, 4> corners = {
+        CCPointApplyAffineTransform({0.f, 0.f}, worldToObject),
+        CCPointApplyAffineTransform({size.width, 0.f}, worldToObject),
+        CCPointApplyAffineTransform({0.f, size.height}, worldToObject),
+        CCPointApplyAffineTransform({size.width, size.height}, worldToObject)
+    };
+
+    float minX = corners[0].x;
+    float maxX = corners[0].x;
+    float minY = corners[0].y;
+    float maxY = corners[0].y;
+    for (auto const& corner : corners) {
+        minX = std::min(minX, corner.x);
+        maxX = std::max(maxX, corner.x);
+        minY = std::min(minY, corner.y);
+        maxY = std::max(maxY, corner.y);
+    }
+    return CCRect(minX, minY, maxX - minX, maxY - minY);
+}
+
 int hitboxContainerZOrder(GJBaseGameLayer* layer) {
     // Silicate inserts its overlay immediately above the level's UI container.
     return layer && layer->m_uiLayer ? layer->m_uiLayer->getZOrder() + 1 : 102;
@@ -241,21 +269,66 @@ void Hitboxes::drawTrail(GJBaseGameLayer* layer) {
     const float zoom = std::max(0.1f, layer->m_gameState.m_cameraZoom);
     const float width = 0.55f / zoom;
 
+    const auto viewport = objectSpaceViewport(m_gameLayer->m_objectLayer);
+    const float minX = viewport.getMinX();
+    const float maxX = viewport.getMaxX();
+    const float minY = viewport.getMinY();
+    const float maxY = viewport.getMaxY();
+
+    auto* director = CCDirector::sharedDirector();
+    const auto screen = director->getWinSize();
+    const auto pixels = director->getWinSizeInPixels();
+    const float pixelRatio = std::max(
+        pixels.width / std::max(1.f, screen.width),
+        pixels.height / std::max(1.f, screen.height)
+    );
+    const auto objectToWorld = m_gameLayer->m_objectLayer->nodeToWorldTransform();
+
     for (std::size_t playerIndex = 0; playerIndex < m_trails.size(); ++playerIndex) {
         const auto& trail = m_trails[playerIndex];
         const ccColor4F color = playerIndex == 0 ? kP1Outer : kP2Outer;
+        bool hasLastPixel = false;
+        int lastPixelX = 0;
+        int lastPixelY = 0;
+
         for (std::size_t i = 0; i < trail.size(); ++i) {
             const auto& unit = trail[i];
+            if (unit.rect.getMaxX() < minX || unit.rect.getMinX() > maxX ||
+                unit.rect.getMinY() > maxY || unit.rect.getMaxY() < minY) {
+                continue;
+            }
+
+            // Match Silicate's pixel-collapse optimization: consecutive trail
+            // samples mapping to one screen pixel are visually identical.
+            const auto screenPosition = CCPointApplyAffineTransform(
+                {unit.rect.getMidX(), unit.rect.getMidY()}, objectToWorld
+            );
+            const int pixelX = static_cast<int>(
+                std::floor(screenPosition.x * pixelRatio)
+            );
+            const int pixelY = static_cast<int>(
+                std::floor(screenPosition.y * pixelRatio)
+            );
+            if (hasLastPixel && pixelX == lastPixelX && pixelY == lastPixelY)
+                continue;
+            hasLastPixel = true;
+            lastPixelX = pixelX;
+            lastPixelY = pixelY;
+
             const float fade = 0.035f + 0.36f *
                 (static_cast<float>(i + 1) /
                  static_cast<float>(std::max<std::size_t>(1, trail.size())));
             const auto line = withAlpha(color, fade);
             drawRect(m_trailNode, unit.rect, line, width);
-            drawRect(m_trailNode, unit.inner, withAlpha(color, fade * 0.65f), width * 0.75f);
+            drawRect(
+                m_trailNode, unit.inner,
+                withAlpha(color, fade * 0.65f), width * 0.75f
+            );
             if (unit.hasRotated) {
                 auto rotated = unit.rotated;
                 drawPolygon(m_trailNode, rotated, line, width * 0.75f);
             }
+
             const float radius = unit.rect.size.width * 0.5f;
             if (radius > 0.f) {
                 const auto segments = static_cast<unsigned int>(std::clamp(
