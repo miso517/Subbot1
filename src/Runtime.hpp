@@ -27,6 +27,7 @@ struct MacroEvent {
 
 enum class StepAdvance : std::uint8_t {
     None,
+    Substep,
     Frame,
     PhysicsTick
 };
@@ -50,6 +51,8 @@ struct Runtime {
     bool stepperEnabled = false;
     bool stepperPaused = true;
     StepAdvance pendingAdvance = StepAdvance::None;
+    // Index of the next requested subdivision inside the current 240 Hz tick.
+    std::uint64_t stepperSubstepIndex = 0;
 
     // Monotonic queue-tick timeline independent of GD's command index.
     // GD advances its command index in units that do not match one queue tick.
