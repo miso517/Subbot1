@@ -35,6 +35,10 @@ int main() {
     assert(std::abs(manualDelta - (1.0 / 960.0)) < 1.0e-15);
     assert(std::abs(manualSubstepDelta(0.5, 2) - (1.0 / 960.0)) < 1.0e-15);
     assert(manualSubstepDelta(1.0, 0) == 0.0);
+    const auto maxRateDelta = manualSubstepDelta(
+        1.0, std::numeric_limits<std::uint64_t>::max());
+    assert(maxRateDelta > 0.0);
+    assert(std::isfinite(maxRateDelta));
     assert(manualSubstepDelta(std::numeric_limits<double>::infinity(), 4) == 0.0);
 
     FrameSubstep cursor{7, 9};
