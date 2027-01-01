@@ -2,6 +2,7 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/CCScheduler.hpp>
@@ -1284,6 +1285,24 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             paths,
             subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom)
         );
+    }
+};
+
+class $modify(SubbotLevelEditorLayer, LevelEditorLayer) {
+    bool init(GJGameLevel* level, bool noUI) {
+        subbot::physics::cancelSeek();
+        g_hitboxes.destroy();
+        subbot::trajectory::simulator().shutdown();
+        g_trajectoryRenderer.reset();
+        return LevelEditorLayer::init(level, noUI);
+    }
+
+    void onExit() {
+        subbot::physics::cancelSeek();
+        g_hitboxes.destroy();
+        subbot::trajectory::simulator().shutdown();
+        g_trajectoryRenderer.reset();
+        LevelEditorLayer::onExit();
     }
 };
 
