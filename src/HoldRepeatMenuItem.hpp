@@ -33,7 +33,7 @@ public:
         m_elapsed = 0.0;
         m_repeatElapsed = 0.0;
         m_repeating = false;
-        m_lastFrequency = subbot::state().stepperRepeatFrequency;
+        m_lastFrequency = static_cast<double>(subbot::state().holdRepeatRate);
 
         dispatchStep();
         // Zero interval means one scheduler callback per rendered frame.
