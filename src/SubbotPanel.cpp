@@ -50,10 +50,10 @@ void drawRoundedRect(
                 startAngles[corner] + 90.f * segment /
                     static_cast<float>(kSegmentsPerCorner - 1)
             );
-            vertices[index++] = {
-                centers[corner].x + std::cos(angle) * radius,
-                centers[corner].y + std::sin(angle) * radius
-            };
+            vertices[index++] = cocos2d::CCPoint(
+                centers[corner].x + static_cast<float>(std::cos(angle)) * radius,
+                centers[corner].y + static_cast<float>(std::sin(angle)) * radius
+            );
         }
     }
     node->drawPolygon(
@@ -107,6 +107,7 @@ void addGloss(cocos2d::CCNode* parent, float width, float height, float alpha = 
     shine->setPosition({width * 0.5f, height * 0.80f});
     parent->addChild(shine, 3);
 }
+} // namespace
 
 bool SubbotPanel::init(float width, float height) {
     if (!Popup::init(width, height, "GJ_square01.png")) return false;
