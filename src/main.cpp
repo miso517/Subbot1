@@ -30,7 +30,6 @@ std::unique_ptr<subbot::trajectory::Renderer> g_trajectoryRenderer;
 subbot::trajectory::Hitboxes g_hitboxes;
 
 
-
 }
 
 namespace subbot::physics {
@@ -523,6 +522,485 @@ class $modify(SubbotMenuLayer, MenuLayer) {
         return true;
     }
 
+    void onSubbotButton(CCObject*) {
+        subbot::ui::open();
+    }
+};
+
+class $modify(SubbotScheduler, CCScheduler) {
+    void update(float dt) {
+        using namespace subbot::physics;
+        auto& s = subbot::state();
+        currentFrameTime = getCurrentTimestamp();
+        lastSchedulerDelta = std::clamp(dt, 0.0f, 0.25f);
+        ++s.renderedFrames;
+
+        auto* playLayer = PlayLayer::get();
+        if (s.stepperEnabled && s.stepperPaused) {
+            // Mobile input is initially stored in m_queuedButtons; with a
+            // paused scheduler it never reaches handleButton/processCommands.
+            // Capture the real GD command queue before the paused-frame clear.
+            // This is the missing Echo-like behavior: touch anywhere, then
+            // advance, and the queued press is applied in that exact advance.
+            if (playLayer && !playLayer->m_queuedButtons.empty()) {
+                for (const auto& command : playLayer->m_queuedButtons) {
+                    const int button = static_cast<int>(command.m_button);
+                    if (button >= 1 && button <= 3) {
+                        pausedTouchInputs.push_back(TimedInput{
+                            button,
+                            command.m_isPlayer2,
+                            command.m_isPush,
+                            true
+                        });
+                    }
+                }
+                playLayer->m_queuedButtons.clear();
+            }
+
+            if (s.advanceQueue.empty()) {
+                lastFrameTime = currentFrameTime;
+                inputVector.clear();
+                stepQueue.clear();
+                pendingInputs.clear();
+                firstFrame = true;
+                skipUpdate = true;
+            } else if (playLayer && !pausedTouchInputs.empty()) {
+                // Echo-style frame advance: apply the real PlayerObject button
+                // edge immediately before this scheduler update. Do not route
+                // this back through handleButton(), which only queues another
+                // command and can miss the manual physics boundary.
+                const auto input = pausedTouchInputs.front();
+                pausedTouchInputs.erase(pausedTouchInputs.begin());
+                auto* player = input.player2 ? playLayer->m_player2 : playLayer->m_player1;
+                if (player) {
+                    const bool wasInjecting = s.injecting;
+                    s.injecting = true;
+                    const auto button = static_cast<PlayerButton>(input.button);
+                    if (input.down) player->pushButton(button);
+                    else player->releaseButton(button);
+                    s.injecting = wasInjecting;
+                }
+            }
+        }
+
+        // The native scheduler gets one real-time update. Additional held
+        // advances run through bounded zero-delta passes: each consumes one
+        // manual physics step without advancing menus, particles or timers.
+        CCScheduler::update(dt);
+        if (s.stepperEnabled && s.stepperPaused) {
+            for (std::uint32_t extra = 0;
+                 extra < 96 && !s.advanceQueue.empty();
+                 ++extra) {
+                CCScheduler::update(0.0f);
+            }
+        }
+    }
+};
+
+class $modify(SubbotGameLayer, GJBaseGameLayer) {
+    void collisionCheckObjects(
+        PlayerObject* player,
+        std::vector<GameObject*>* objects,
+        int objectCount,
+        float dt
+    ) {
+        auto& simulation = subbot::trajectory::simulator();
+        if (simulation.isFakePlayer(player)) {
+            subbot::trajectory::simphys::collisionCheckObjects(
+                this, player, objects, objectCount, dt
+            );
+            return;
+        }
+        GJBaseGameLayer::collisionCheckObjects(player, objects, objectCount, dt);
+    }
+
+    void teleportPlayer(TeleportPortalObject* portal, PlayerObject* player) {
+        if (subbot::trajectory::simulator().isFakePlayer(player)) {
+            subbot::trajectory::simphys::teleportPlayer(this, portal, player);
+            return;
+        }
+        GJBaseGameLayer::teleportPlayer(portal, player);
+    }
+
+    void flipGravity(PlayerObject* player, bool upsideDown, bool noEffects) {
+        if (subbot::trajectory::simulator().isFakePlayer(player)) {
+            subbot::trajectory::simphys::flipGravity(player, upsideDown);
+            return;
+        }
+        GJBaseGameLayer::flipGravity(player, upsideDown, noEffects);
+    }
+
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("GJBaseGameLayer::handleButton", Priority::VeryEarly);
+        (void)self.setHookPriority("GJBaseGameLayer::getModifiedDelta", Priority::VeryEarly);
+    }
+
+    double getModifiedDelta(float dt) {
+        using namespace subbot::physics;
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+        if (!layer || static_cast<GJBaseGameLayer*>(layer) != static_cast<GJBaseGameLayer*>(this)) {
+            return GJBaseGameLayer::getModifiedDelta(dt);
+        }
+
+        bool manualAdvance = false;
+        bool manualSubstep = false;
+        double modifiedDelta = 0.0;
+
+        if (s.stepperEnabled && s.stepperPaused) {
+            const auto requestedAdvance = subbot::takeAdvance();
+            if (requestedAdvance == subbot::StepAdvance::None) return 0.0;
+
+            manualAdvance = true;
+            if (requestedAdvance == subbot::StepAdvance::Substep) {
+                // Geometry Dash's getModifiedDelta rounds to 1/240-second
+                // quanta. A 1/(240*N) substep therefore rounds to zero if it
+                // is passed through that function. Manual substeps deliberately
+                // bypass that quantizer and return the exact positive delta.
+                manualSubstep = true;
+                const auto subdivisions = subbot::substepsPerPhysicsTick();
+                const double quantum = subbot::core::manualSubstepDelta(
+                    layer->m_gameState.m_timeWarp, subdivisions
+                );
+                layer->m_extraDelta = 0.0;
+                currentFrameTime = lastFrameTime + quantum;
+                modifiedDelta = quantum;
+            } else if (requestedAdvance == subbot::StepAdvance::PhysicsTick) {
+                // Feed exactly one vanilla 240 Hz quantum to GD. The CBF
+                // splitter below subdivides the player update within that tick.
+                const float timewarp = std::min(1.0f, layer->m_gameState.m_timeWarp);
+                const float quantum = std::max(0.0001f, timewarp) / 240.0f;
+                layer->m_extraDelta = quantum;
+                currentFrameTime = lastFrameTime + quantum;
+                modifiedDelta = GJBaseGameLayer::getModifiedDelta(0.0f);
+            } else {
+                // Extra repeat passes carry dt=0 to avoid advancing unrelated
+                // scheduler nodes; reuse the last live frame delta only for
+                // the explicitly requested FRAME step.
+                const float frameDelta = dt > 0.0f ? dt : lastSchedulerDelta;
+                modifiedDelta = GJBaseGameLayer::getModifiedDelta(frameDelta);
+            }
+            s.stepperPaused = true;
+        } else {
+            modifiedDelta = GJBaseGameLayer::getModifiedDelta(dt);
+        }
+
+        if (modifiedDelta <= 0.0) {
+            skipUpdate = true;
+            return modifiedDelta;
+        }
+
+        const auto count = manualSubstep ? 1u : calculateStepCount(
+            modifiedDelta, layer->m_gameState.m_timeWarp);
+        buildStepQueue(
+            layer, count, manualAdvance, manualSubstep,
+            manualAdvance ? modifiedDelta : 0.0
+        );
+        return modifiedDelta;
+    }
+
+    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+        if (layer && static_cast<GJBaseGameLayer*>(layer) == static_cast<GJBaseGameLayer*>(this) && !s.cbfEnabled) {
+            s.activePhysicsTick = subbot::physics::nextCommandTick;
+            s.activeFraction = 0.0;
+            s.activeSubstep = 0;
+            if (subbot::physics::nextCommandTick !=
+                std::numeric_limits<std::uint64_t>::max())
+                ++subbot::physics::nextCommandTick;
+        }
+        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+    }
+
+    void handleButton(bool down, int button, bool isPlayer1) {
+        auto& s = subbot::state();
+
+        // Capture gameplay touches while paused. They are injected at the
+        // beginning of the next >SUB / >FRAME advance.
+        if (s.stepperEnabled && s.stepperPaused && !s.injecting) {
+            if (button >= 1 && button <= 3) {
+                subbot::physics::pausedTouchInputs.push_back(
+                    subbot::physics::TimedInput{button, !isPlayer1, down, true}
+                );
+            }
+            return;
+        }
+
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+        // With CBF enabled, native touches are recorded from the timestamped
+        // queue in buildStepQueue(). This hook is only the precise source for
+        // vanilla/non-CBF inputs; replay dispatch is excluded by injecting.
+        if (!s.recording || s.injecting || s.cbfEnabled ||
+            s.macro.size() >= subbot::kMaxMacroEvents)
+            return;
+
+        const auto tick = s.activePhysicsTick >= s.recordStartStep
+            ? s.activePhysicsTick - s.recordStartStep
+            : 0;
+        s.macro.push_back({
+            tick,
+            std::clamp(s.activeFraction, 0.0, 1.0),
+            button,
+            !isPlayer1,
+            down
+        });
+    }
+};
+
+class $modify(SubbotPlayerObject, PlayerObject) {
+    void incrementJumps() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::incrementJumps();
+    }
+
+    void playDeathEffect() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::playDeathEffect();
+    }
+
+    void playSpawnEffect() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::playSpawnEffect();
+    }
+
+    void playSpiderDashEffect(CCPoint from, CCPoint to) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::playSpiderDashEffect(from, to);
+    }
+
+    void removePendingCheckpoint() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) return;
+        PlayerObject::removePendingCheckpoint();
+    }
+
+    void tryPlaceCheckpoint() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            m_shouldTryPlacingCheckpoint = false;
+            return;
+        }
+        PlayerObject::tryPlaceCheckpoint();
+    }
+
+    void ringJump(RingObject* ring, bool skipCheck) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::ringJump(this, ring);
+            return;
+        }
+        PlayerObject::ringJump(ring, skipCheck);
+    }
+
+    void bumpPlayer(float force, int objectType, bool noEffects, GameObject* object) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::bumpPlayer(
+                this, force, objectType, !noEffects, object
+            );
+            return;
+        }
+        PlayerObject::bumpPlayer(force, objectType, noEffects, object);
+    }
+
+    void propellPlayer(float force, bool noEffects, int objectType) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::propellPlayer(
+                this, force, noEffects, objectType
+            );
+            return;
+        }
+        PlayerObject::propellPlayer(force, noEffects, objectType);
+    }
+
+    void startDashing(DashRingObject* ring) {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::startDashing(this, ring);
+            return;
+        }
+        PlayerObject::startDashing(ring);
+    }
+
+    void stopDashing() {
+        if (subbot::trajectory::simulator().isFakePlayer(this)) {
+            subbot::trajectory::simphys::stopDashing(this);
+            return;
+        }
+        PlayerObject::stopDashing();
+    }
+
+    bool pushButton(PlayerButton button) {
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+        if (layer && (this == layer->m_player1 || this == layer->m_player2) &&
+            s.stepperEnabled && s.stepperPaused && !s.injecting) {
+            subbot::physics::pausedTouchInputs.push_back({
+                static_cast<int>(button),
+                this == layer->m_player2,
+                true,
+                true
+            });
+            return true;
+        }
+        return PlayerObject::pushButton(button);
+    }
+
+    bool releaseButton(PlayerButton button) {
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+        if (layer && (this == layer->m_player1 || this == layer->m_player2) &&
+            s.stepperEnabled && s.stepperPaused && !s.injecting) {
+            subbot::physics::pausedTouchInputs.push_back({
+                static_cast<int>(button),
+                this == layer->m_player2,
+                false,
+                true
+            });
+            return true;
+        }
+        return PlayerObject::releaseButton(button);
+    }
+
+    void update(float stepDelta) {
+        using namespace subbot::physics;
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+
+        if ((layer && this != layer->m_player1) || midStep) {
+            if (midStep || !inputThisStep || !layer || this != layer->m_player2)
+                PlayerObject::update(stepDelta);
+            return;
+        }
+
+        inputThisStep = !stepQueue.empty() && !stepQueue.front().endStep;
+        if (!stepQueue.empty() && !inputThisStep && !clickOnSteps) {
+            // A single manually-stepped subdivision has one terminal queue
+            // item. Consume it before the vanilla player update, otherwise the
+            // queue would be silently discarded by the next scheduler tick.
+            Step step = popStepQueue();
+            PlayerObject::update(stepDelta);
+            if (!skipUpdate && layer)
+                captureBackstepSnapshot(layer, step);
+            inputThisStep = false;
+            return;
+        }
+
+        if (skipUpdate || !layer || !inputThisStep || clickOnSteps) {
+            p1Split = false;
+            p2Split = false;
+            inputThisStep = false;
+            PlayerObject::update(stepDelta);
+            return;
+        }
+
+        bool clickThisStep = false;
+        bool releaseThisStep = false;
+        for (const auto& step : stepQueue) {
+            if (step.endStep) break;
+            for (const auto& input : step.inputs) {
+                if (input.down) clickThisStep = true;
+                else releaseThisStep = true;
+            }
+        }
+
+        auto* p2 = layer->m_player2;
+        const bool isDual = layer->m_gameState.m_isDualMode && p2;
+        const bool p1StartedOnGround = this->m_isOnGround;
+        const bool p2StartedOnGround = p2 && p2->m_isOnGround;
+        p1Position = this->getPosition();
+        if (p2) p2Position = p2->getPosition();
+
+        const bool p1TouchingRings = this->m_touchingRings &&
+            this->m_touchingRings->count() != 0;
+        const bool p2TouchingRings = p2 && p2->m_touchingRings &&
+            p2->m_touchingRings->count() != 0;
+
+        const bool p1NotBuffering = p1StartedOnGround ||
+            this->m_isDashing ||
+            this->m_isDart || this->m_isBird || this->m_isShip || this->m_isSwing ||
+            (this->m_isRobot && releaseThisStep) ||
+            (p1TouchingRings && clickThisStep) ||
+            (isDual && p2TouchingRings && clickThisStep);
+
+        const bool p2NotBuffering = p2 && (
+            p2StartedOnGround ||
+            p2->m_isDashing ||
+            p2->m_isDart || p2->m_isBird || p2->m_isShip || p2->m_isSwing ||
+            (p2->m_isRobot && releaseThisStep) ||
+            (p2TouchingRings && clickThisStep) ||
+            (isDual && p1TouchingRings && clickThisStep)
+        );
+
+        p1Split = p1NotBuffering;
+        p2Split = p2NotBuffering && isDual;
+
+        Step step{};
+        bool firstLoop = true;
+        midStep = true;
+
+        do {
+            step = popStepQueue();
+            const float substepDelta = stepDelta *
+                static_cast<float>(std::clamp(step.deltaFactor, kSmallestStep, 1.0));
+            rotationDelta = substepDelta;
+
+            if (p1Split) {
+                PlayerObject::update(substepDelta);
+                if (!step.endStep) {
+                    if (firstLoop && ((this->m_yVelocity < 0) ^ this->m_isUpsideDown))
+                        this->m_isOnGround = p1StartedOnGround;
+                    if (!this->m_isOnSlope || this->m_isDart)
+                        layer->checkCollisions(this, 0.0f, true);
+                    else
+                        layer->checkCollisions(this, stepDelta, true);
+                    PlayerObject::updateRotation(substepDelta);
+                    resetCollisionLogDecomp(*this);
+                }
+            } else if (step.endStep) {
+                PlayerObject::update(stepDelta);
+            }
+
+            if (p2) {
+                if (p2Split) {
+                    p2->update(substepDelta);
+                    if (!step.endStep) {
+                        if (firstLoop && ((p2->m_yVelocity < 0) ^ p2->m_isUpsideDown))
+                            p2->m_isOnGround = p2StartedOnGround;
+                        if (!p2->m_isOnSlope || p2->m_isDart)
+                            layer->checkCollisions(p2, 0.0f, true);
+                        else
+                            layer->checkCollisions(p2, stepDelta, true);
+                        p2->updateRotation(substepDelta);
+                        resetCollisionLogDecomp(*p2);
+                    }
+                } else if (step.endStep) {
+                    p2->update(stepDelta);
+                }
+            }
+
+            if (step.endStep || p1Split || p2Split)
+                captureBackstepSnapshot(layer, step);
+            firstLoop = false;
+        } while (!step.endStep);
+
+        midStep = false;
+        s.activePhysicsTick = pendingTick;
+    }
+
+    void updateRotation(float dt) {
+        using namespace subbot::physics;
+        auto* layer = PlayLayer::get();
+
+        if (layer && this == layer->m_player1 && p1Split && !midStep) {
+            PlayerObject::updateRotation(rotationDelta);
+            this->m_lastPosition = p1Position;
+        } else if (layer && this == layer->m_player2 && p2Split && !midStep) {
+            PlayerObject::updateRotation(rotationDelta);
+            this->m_lastPosition = p2Position;
+        } else {
+            PlayerObject::updateRotation(dt);
+        }
+    }
+};
+
+class $modify(SubbotPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
@@ -547,7 +1025,7 @@ class $modify(SubbotMenuLayer, MenuLayer) {
             this->m_clickOnSteps = false;
         }
 
-        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
+                if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         return true;
     }
 
@@ -590,9 +1068,8 @@ class $modify(SubbotMenuLayer, MenuLayer) {
         auto& s = subbot::state();
         g_hitboxes.attach(this);
         g_hitboxes.saveToTrail(this, dt);
-        // Draw from the object-layer coordinate system every update. This is
-        // intentionally not a one-shot visit callback: hitboxes are rebuilt
-        // continuously while the level and its objects are changing.
+        // Explicitly rebuild the overlay every level update. The DrawNodes are
+        // attached directly to m_objectLayer and share object-space geometry.
         g_hitboxes.draw(this);
 
         if (!m_player1) {
