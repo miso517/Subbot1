@@ -1,23 +1,23 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include "Runtime.hpp"
 
-// A menu item that dispatches once as soon as the finger goes down, then
-// repeats until the pointer is released or dragged away. The normal CCMenu
-// release activation is suppressed so it cannot add an extra unwanted step.
+#include <algorithm>
+#include <cstdint>
+
+// Silicate-style hold repeat, driven by elapsed scheduler time instead of a
+// fixed CCNode schedule. One immediate action is sent on touch-down; the
+// configured delay and repeat frequency govern subsequent actions.
 class HoldRepeatMenuItem final : public CCMenuItemSpriteExtra {
 public:
     static HoldRepeatMenuItem* create(
         cocos2d::CCNode* sprite,
         cocos2d::CCObject* target,
-        cocos2d::SEL_MenuHandler callback,
-        float repeatInterval = 0.02f,
-        float initialDelay = 0.18f
+        cocos2d::SEL_MenuHandler callback
     ) {
         auto* item = new HoldRepeatMenuItem();
         if (item && item->init(sprite, nullptr, target, callback)) {
-            item->m_repeatInterval = std::max(0.01f, repeatInterval);
-            item->m_initialDelay = std::max(0.0f, initialDelay);
             item->autorelease();
             return item;
         }
@@ -28,32 +28,63 @@ public:
     void selected() override {
         CCMenuItemSpriteExtra::selected();
         if (m_held) return;
+
         m_held = true;
+        m_suppressReleaseActivation = true;
+        m_heldSeconds = 0.0;
+        m_repeatAccumulator = 0.0;
+        m_repeatStarted = false;
         dispatchStep();
-        this->schedule(
-            schedule_selector(HoldRepeatMenuItem::repeatStep),
-            m_repeatInterval,
-            kCCRepeatForever,
-            m_initialDelay
-        );
+        this->scheduleUpdate();
     }
 
     void unselected() override {
         if (m_held) {
             m_held = false;
-            this->unschedule(schedule_selector(HoldRepeatMenuItem::repeatStep));
+            this->unscheduleUpdate();
         }
         CCMenuItemSpriteExtra::unselected();
     }
 
     void activate() override {
-        // The selected() callback and timer already dispatched the action.
-        // CCMenu calls activate() again on finger-up; ignore that duplicate.
-        if (m_held || m_suppressReleaseActivation) {
+        // CCMenu calls activate again on finger-up. The initial touch-down
+        // action and all repeat actions have already been dispatched.
+        if (m_suppressReleaseActivation || m_held) {
             m_suppressReleaseActivation = false;
             return;
         }
         CCMenuItemSpriteExtra::activate();
+    }
+
+    void update(float dt) override {
+        if (!m_held || !isEnabled()) return;
+
+        dt = std::clamp(dt, 0.f, 0.25f);
+        m_heldSeconds += static_cast<double>(dt);
+
+        const auto& settings = subbot::state();
+        const double delay = static_cast<double>(settings.holdRepeatDelayMs) / 1000.0;
+        if (!m_repeatStarted) {
+            if (m_heldSeconds < delay) return;
+            m_repeatStarted = true;
+            m_repeatAccumulator = 0.0;
+        }
+
+        const auto rate = std::clamp<std::uint32_t>(
+            settings.holdRepeatRate, 1, 240
+        );
+        const double interval = 1.0 / static_cast<double>(rate);
+        m_repeatAccumulator += static_cast<double>(dt);
+
+        // Bound per-frame work while retaining backlog after a long stall.
+        // This makes held input deterministic and prevents a giant catch-up
+        // burst after Android resumes from the background.
+        unsigned dispatched = 0;
+        while (m_repeatAccumulator >= interval && dispatched < 16) {
+            dispatchStep();
+            m_repeatAccumulator -= interval;
+            ++dispatched;
+        }
     }
 
 private:
@@ -61,16 +92,12 @@ private:
 
     void dispatchStep() {
         if (!m_held || !isEnabled()) return;
-        m_suppressReleaseActivation = true;
         CCMenuItemSpriteExtra::activate();
-    }
-
-    void repeatStep(float) {
-        dispatchStep();
     }
 
     bool m_held = false;
     bool m_suppressReleaseActivation = false;
-    float m_repeatInterval = 0.02f;
-    float m_initialDelay = 0.18f;
+    bool m_repeatStarted = false;
+    double m_heldSeconds = 0.0;
+    double m_repeatAccumulator = 0.0;
 };
