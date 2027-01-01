@@ -12,7 +12,8 @@ private:
     bool init(float width, float height);
     ::CCMenuItemSpriteExtra* addTextButton(
         cocos2d::CCMenu*, const char*, float, float, float, float,
-        cocos2d::SEL_MenuHandler
+        cocos2d::SEL_MenuHandler,
+        bool repeatOnHold = false
     );
     void refreshStatus();
     void setPage(int page);
