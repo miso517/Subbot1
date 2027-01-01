@@ -33,6 +33,7 @@ private:
     void onTogglePause(cocos2d::CCObject*);
     void onToggleHitboxes(cocos2d::CCObject*);
     void onToggleHitboxTrail(cocos2d::CCObject*);
+    void onToggleObjectHitboxes(cocos2d::CCObject*);
     void onHoldRateDown(cocos2d::CCObject*);
     void onHoldRateUp(cocos2d::CCObject*);
     void onHoldDelayDown(cocos2d::CCObject*);
