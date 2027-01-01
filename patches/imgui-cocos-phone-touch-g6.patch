@@ -19,7 +19,12 @@
  	io.KeyAlt = kb->getAltKeyPressed() || kb->getCommandKeyPressed(); // look
 --- a/src/hooks.cpp
 +++ b/src/hooks.cpp
-@@ -225,2 +225,2 @@
+@@ -222,7 +222,8 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
+ 		if (!touch) return CCTouchDispatcher::touches(touches, event, type);
+ 
+ 		// add mouse source events, so imgui can handle touches right
 -		if (geode::cocos::getMousePos().isZero()) {
 +		{
  			// touch->getLocation() can be different from geode::cocos::getMousePos()!
+ 			const auto pos = ImGuiCocos::cocosToFrame(touch->getLocation());
+ 			io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
