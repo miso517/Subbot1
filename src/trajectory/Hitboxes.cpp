@@ -28,33 +28,6 @@ public:
     }
 };
 
-class Hitboxes::Container final : public CCNode {
-public:
-    static Container* create(Hitboxes* owner, GJBaseGameLayer* layer) {
-        auto* node = new Container();
-        if (node && node->init() && owner && layer) {
-            node->m_owner = owner;
-            node->m_layer = layer;
-            node->autorelease();
-            return node;
-        }
-        CC_SAFE_DELETE(node);
-        return nullptr;
-    }
-
-    GJBaseGameLayer* gameLayer() const { return m_layer; }
-
-    void visit() override {
-        if (m_owner && m_layer && m_layer->isRunning()) {
-            m_owner->draw(m_layer);
-        }
-        CCNode::visit();
-    }
-
-private:
-    Hitboxes* m_owner = nullptr;
-    GJBaseGameLayer* m_layer = nullptr;
-};
 
 namespace {
 
@@ -101,89 +74,7 @@ void drawTriangle(CCDrawNode* node, std::array<CCPoint, 3> points,
     );
 }
 
-void syncNodeToObjectLayer(CCNode* node, CCNode* objectLayer) {
-    if (!node || !objectLayer || !node->getParent()) return;
-    const auto objectToWorld = objectLayer->nodeToWorldTransform();
-    const auto worldToParent = node->getParent()->worldToNodeTransform();
-    node->setAdditionalTransform(
-        CCAffineTransformConcat(objectToWorld, worldToParent)
-    );
-}
 
-template <class Callback>
-void iterateVisibleObjects(GJBaseGameLayer* layer, Callback&& callback) {
-    if (!layer) return;
-    const auto& sections = layer->m_sections;
-    if (sections.empty()) return;
-
-    const int left = std::max(0, layer->m_leftSectionIndex);
-    const int right = std::min(
-        layer->m_rightSectionIndex,
-        static_cast<int>(sections.size()) - 1
-    );
-
-    for (int i = left; i <= right; ++i) {
-        auto* horizontal = sections[i];
-        if (!horizontal || i >= static_cast<int>(layer->m_sectionSizes.size()) ||
-            !layer->m_sectionSizes[i]) {
-            continue;
-        }
-
-        const int bottom = std::max(0, layer->m_bottomSectionIndex);
-        const int top = std::min(
-            layer->m_topSectionIndex,
-            static_cast<int>(horizontal->size()) - 1
-        );
-        const int sizeTop = std::min(
-            top, static_cast<int>(layer->m_sectionSizes[i]->size()) - 1
-        );
-
-        for (int j = bottom; j <= sizeTop; ++j) {
-            auto* section = horizontal->at(j);
-            if (!section) continue;
-
-            const int count = std::min(
-                static_cast<int>(section->size()),
-                layer->m_sectionSizes[i]->at(j)
-            );
-            for (int k = 0; k < count; ++k) {
-                if (auto* object = section->at(k)) callback(object);
-            }
-        }
-    }
-}
-
-cocos2d::CCRect objectSpaceViewport(cocos2d::CCNode* objectLayer) {
-    if (!objectLayer) return {};
-    auto* director = CCDirector::sharedDirector();
-    if (!director) return {};
-
-    const auto size = director->getWinSize();
-    const auto worldToObject = objectLayer->worldToNodeTransform();
-    const std::array<CCPoint, 4> corners = {
-        CCPointApplyAffineTransform({0.f, 0.f}, worldToObject),
-        CCPointApplyAffineTransform({size.width, 0.f}, worldToObject),
-        CCPointApplyAffineTransform({0.f, size.height}, worldToObject),
-        CCPointApplyAffineTransform({size.width, size.height}, worldToObject)
-    };
-
-    float minX = corners[0].x;
-    float maxX = corners[0].x;
-    float minY = corners[0].y;
-    float maxY = corners[0].y;
-    for (auto const& corner : corners) {
-        minX = std::min(minX, corner.x);
-        maxX = std::max(maxX, corner.x);
-        minY = std::min(minY, corner.y);
-        maxY = std::max(maxY, corner.y);
-    }
-    return CCRect(minX, minY, maxX - minX, maxY - minY);
-}
-
-int hitboxContainerZOrder(GJBaseGameLayer* layer) {
-    // Silicate inserts its overlay immediately above the level's UI container.
-    return layer && layer->m_uiLayer ? layer->m_uiLayer->getZOrder() + 1 : 102;
-}
 
 } // namespace
 
@@ -195,11 +86,6 @@ void Hitboxes::init(GJBaseGameLayer* layer) {
     destroy();
     if (!layer || !layer->m_objectLayer) return;
 
-    m_container = Container::create(this, layer);
-    if (!m_container) return;
-    m_container->retain();
-    m_container->setID("subbot-hitbox-container");
-
     m_drawNode = DrawNode::create();
     m_trailNode = DrawNode::create();
     if (!m_drawNode || !m_trailNode) {
@@ -207,32 +93,39 @@ void Hitboxes::init(GJBaseGameLayer* layer) {
         return;
     }
 
+    // Keep an owner reference so reset/reparent cycles cannot invalidate the
+    // raw pointers held by this overlay.
+    m_drawNode->retain();
+    m_trailNode->retain();
     m_drawNode->setID("subbot-hitboxes");
     m_trailNode->setID("subbot-hitbox-trail");
-    m_container->addChild(m_trailNode, 0);
-    m_container->addChild(m_drawNode, 2);
-
     m_gameLayer = layer;
-    layer->addChild(m_container, hitboxContainerZOrder(layer));
-    syncToObjectLayer();
+
+    // Direct attachment avoids the old PlayLayer visit container and its
+    // additional-transform chain, which could leave the overlay stale or
+    // offset after layer changes.
+    layer->m_objectLayer->addChild(m_trailNode, 100004);
+    layer->m_objectLayer->addChild(m_drawNode, 100006);
     m_initialized = true;
 }
 
 void Hitboxes::attach(GJBaseGameLayer* layer) {
-    if (!m_initialized || !m_container || !layer ||
-        m_container->gameLayer() != layer || m_container->getParent() ||
-        !layer->isRunning() || !layer->m_objectLayer) {
+    if (!m_initialized || !layer || !layer->m_objectLayer) return;
+    if (m_gameLayer != layer) {
+        init(layer);
         return;
     }
-    layer->addChild(m_container, hitboxContainerZOrder(layer));
-    syncToObjectLayer();
-}
 
-void Hitboxes::syncToObjectLayer() {
-    if (!m_container || !m_gameLayer || !m_gameLayer->m_objectLayer) return;
-    syncNodeToObjectLayer(m_container, m_gameLayer->m_objectLayer);
+    auto* objectLayer = layer->m_objectLayer;
+    if (m_trailNode && m_trailNode->getParent() != objectLayer) {
+        m_trailNode->removeFromParent();
+        objectLayer->addChild(m_trailNode, 100004);
+    }
+    if (m_drawNode && m_drawNode->getParent() != objectLayer) {
+        m_drawNode->removeFromParent();
+        objectLayer->addChild(m_drawNode, 100006);
+    }
 }
-
 void Hitboxes::saveToTrail(GJBaseGameLayer* layer, float dt) {
     const auto& settings = subbot::state();
     if (!m_initialized || !layer || !settings.hitboxesEnabled ||
@@ -490,7 +383,9 @@ void Hitboxes::drawObjects(GJBaseGameLayer* layer) {
 }
 
 void Hitboxes::draw(GJBaseGameLayer* layer) {
-    if (!m_initialized || !m_drawNode || !m_trailNode || !layer) return;
+    if (!m_initialized || !m_drawNode || !m_trailNode || !layer ||
+        !layer->m_objectLayer || m_drawNode->getParent() != layer->m_objectLayer ||
+        m_trailNode->getParent() != layer->m_objectLayer) return;
 
     m_drawNode->clear();
     m_trailNode->clear();
@@ -500,7 +395,6 @@ void Hitboxes::draw(GJBaseGameLayer* layer) {
         return;
     }
 
-    syncToObjectLayer();
     if (settings.hitboxesEnabled && settings.hitboxTrailEnabled) drawTrail(layer);
     else clearTrail();
 
@@ -513,16 +407,18 @@ void Hitboxes::draw(GJBaseGameLayer* layer) {
 }
 
 void Hitboxes::destroy() {
-    if (!m_initialized && !m_container) return;
-    if (m_container) {
-        m_container->removeFromParent();
-        CC_SAFE_RELEASE_NULL(m_container);
+    if (m_trailNode) {
+        m_trailNode->removeFromParent();
+        m_trailNode->release();
+        m_trailNode = nullptr;
     }
-    m_drawNode = nullptr;
-    m_trailNode = nullptr;
+    if (m_drawNode) {
+        m_drawNode->removeFromParent();
+        m_drawNode->release();
+        m_drawNode = nullptr;
+    }
     m_gameLayer = nullptr;
     m_initialized = false;
     clearTrail();
 }
-
 } // namespace subbot::trajectory
