@@ -27,6 +27,7 @@ private:
     void onPlay(cocos2d::CCObject*);
     void onToggleCBF(cocos2d::CCObject*);
     void onToggleTrajectory(cocos2d::CCObject*);
+    void onToggleTrail(cocos2d::CCObject*);
     void onToggleStepper(cocos2d::CCObject*);
     void onTogglePause(cocos2d::CCObject*);
     void onStepSubstep(cocos2d::CCObject*);
@@ -45,6 +46,9 @@ private:
 
     geode::TextInput* m_subFpsInput = nullptr;
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
+    cocos2d::CCLayerColor* m_activeTabUnderline = nullptr;
+    float m_tabCenters[5] = {};
+    float m_tabUnderlineY = 0.f;
     float m_fontScale = 0.5f;
     cocos2d::CCMenu* m_pages[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
 };
