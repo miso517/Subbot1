@@ -52,4 +52,4 @@ The input-timing and substep-queue design is adapted from the MIT-licensed [Clic
 Silicate's trajectory path, renderer, fake-player prediction flow, and selected physics/collision helpers are adapted into Subbot1 under GPL-3.0. The Android port uses native Cocos/Geode hooks, not Silicate's Win32 UI backend. The collision simulator covers Silicate's implemented collision set; unsupported trigger types, custom object physics, or other mods can still make a prediction diverge from the live game.
 
 
-The control surface uses the pinned `gd-imgui-cocos` backend (Dear ImGui 1.92.4), with touch and keyboard input routed through Geode/Cocos for Android. The compact dock remains available while the main panel is minimized.
+The control surface uses the pinned `gd-imgui-cocos` backend (Dear ImGui 1.92.4), with Android touch routing and frame scaling applied to both display and input coordinates. The full panel opens from the Geode menu entry; when minimized in a level, the compact dock keeps stepper and hitbox controls available.
