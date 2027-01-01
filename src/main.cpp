@@ -1045,17 +1045,21 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 ay = std::clamp(ay, -3000.0, 3000.0);
             }
 
-            s.trail.push_back(position);
-            if (s.trail.size() > subbot::kMaxTrajectoryPoints)
-                s.trail.erase(s.trail.begin());
+            if (s.trajectoryTrailEnabled) {
+                s.trail.push_back(position);
+                if (s.trail.size() > subbot::kMaxTrajectoryPoints)
+                    s.trail.erase(s.trail.begin());
+            } else {
+                s.trail.clear();
+            }
 
             s.prediction.clear();
-            constexpr int kPredictionSegments = 32;
-            constexpr double kPredictionHorizon = 0.55;
+            constexpr int kPredictionSegments = 48;
+            const double predictionHorizon = s.trajectoryLength;
             s.prediction.reserve(kPredictionSegments + 1);
             s.prediction.push_back(position);
             for (int i = 1; i <= kPredictionSegments; ++i) {
-                const double t = kPredictionHorizon *
+                const double t = predictionHorizon *
                     static_cast<double>(i) / kPredictionSegments;
                 s.prediction.push_back({
                     static_cast<float>(position.x + vx * t),
@@ -1070,9 +1074,9 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         std::vector<subbot::trajectory::Path> paths;
         paths.reserve(3);
 
-        if (!s.trail.empty()) {
+        if (s.trajectoryTrailEnabled && !s.trail.empty()) {
             subbot::trajectory::Path trail;
-            trail.width = 2.0f;
+            trail.width = std::max(1.0f, static_cast<float>(s.trajectoryWidth * 0.8));
             trail.color = ccc4f(0.12f, 0.88f, 1.0f, 0.82f);
             trail.points = s.trail;
             paths.push_back(std::move(trail));
@@ -1080,13 +1084,13 @@ class $modify(SubbotPlayLayer, PlayLayer) {
 
         if (s.prediction.size() > 1) {
             subbot::trajectory::Path outline;
-            outline.width = 5.0f;
+            outline.width = static_cast<float>(s.trajectoryWidth + 2.8);
             outline.color = ccc4f(0.035f, 0.055f, 0.08f, 0.96f);
             outline.points = s.prediction;
             paths.push_back(std::move(outline));
 
             subbot::trajectory::Path prediction;
-            prediction.width = 2.2f;
+            prediction.width = static_cast<float>(s.trajectoryWidth);
             prediction.color = ccc4f(1.0f, 0.68f, 0.18f, 0.96f);
             prediction.points = s.prediction;
             paths.push_back(std::move(prediction));
@@ -1106,7 +1110,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 halfW * 1.1f, halfH * 1.1f
             };
             box.rotation = m_player1->getRotation();
-            box.width = 1.35f;
+            box.width = std::max(1.0f, static_cast<float>(s.trajectoryWidth * 0.65));
             box.rotatedColor = ccc4f(0.02f, 0.035f, 0.05f, 0.98f);
             box.color = ccc4f(1.0f, 0.84f, 0.42f, 0.98f);
             box.innerColor = ccc4f(0.02f, 0.035f, 0.05f, 0.72f);
