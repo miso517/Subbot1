@@ -58,7 +58,7 @@ struct Runtime {
     // into a single pending flag before the next GD scheduler update.
     std::deque<StepAdvance> advanceQueue;
     std::uint32_t holdRepeatRate = 30; // base actions per second at 1x
-    std::uint32_t holdRepeatMultiplier = 1; // 1x, 2x, 4x, 8x, or 12x
+    std::uint32_t holdRepeatMultiplier = 1; // 1x through 128x presets
     std::uint32_t holdRepeatDelayMs = 500;
 
 
@@ -106,7 +106,7 @@ inline void queueAdvance(StepAdvance advance) {
     auto& s = state();
     // Bound queued work if a very high repeat rate is held while the game is
     // backgrounded or the render thread stalls.
-    if (s.advanceQueue.size() < 2) s.advanceQueue.push_back(advance);
+    if (s.advanceQueue.size() < 4096) s.advanceQueue.push_back(advance);
     s.pendingAdvance = s.advanceQueue.empty() ? StepAdvance::None : s.advanceQueue.front();
 }
 
@@ -170,7 +170,8 @@ inline void loadSettings() {
         "stepper-hold-multiplier", 1
     );
     switch (s.holdRepeatMultiplier) {
-        case 1: case 2: case 4: case 8: case 12: break;
+        case 1: case 2: case 4: case 8: case 12:
+        case 24: case 32: case 64: case 128: break;
         default: s.holdRepeatMultiplier = 1; break;
     }
     s.holdRepeatDelayMs = std::clamp<std::uint32_t>(
