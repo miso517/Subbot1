@@ -52,11 +52,12 @@ bool SubbotPanel::init(float width, float height) {
     m_statusLabel->setAlignment(kCCTextAlignmentCenter);
     m_mainLayer->addChild(m_statusLabel);
 
-    const float row1 = height * 0.55f;
-    const float row2 = height * 0.43f;
-    const float row3 = height * 0.31f;
-    const float row4 = height * 0.19f;
-    const float row5 = height * 0.08f;
+    const float row1 = height * 0.56f;
+    const float row2 = height * 0.46f;
+    const float row3 = height * 0.36f;
+    const float row4 = height * 0.26f;
+    const float row5 = height * 0.16f;
+    const float row6 = height * 0.08f;
 
     addTextButton(menu, "RECORD", centerX - side, row1,
         menu_selector(SubbotPanel::onRecord));
@@ -70,19 +71,24 @@ bool SubbotPanel::init(float width, float height) {
     addTextButton(menu, "PAUSE / RUN", centerX + side * 0.55f, row2,
         menu_selector(SubbotPanel::onTogglePause));
 
-    addTextButton(menu, "CURSOR -F", centerX - side * 0.55f, row3,
+    addTextButton(menu, "CURSOR -TICK", centerX - side * 0.55f, row3,
         menu_selector(SubbotPanel::onCursorBack));
-    addTextButton(menu, "CURSOR +F", centerX + side * 0.55f, row3,
+    addTextButton(menu, "CURSOR +TICK", centerX + side * 0.55f, row3,
         menu_selector(SubbotPanel::onCursorForward));
 
-    addTextButton(menu, "STEP FRAME", centerX - side * 0.55f, row4,
+    addTextButton(menu, "CURSOR -SUB", centerX - side * 0.55f, row4,
+        menu_selector(SubbotPanel::onCursorSubBack));
+    addTextButton(menu, "CURSOR +SUB", centerX + side * 0.55f, row4,
+        menu_selector(SubbotPanel::onCursorSubForward));
+
+    addTextButton(menu, "STEP FRAME", centerX - side * 0.55f, row5,
         menu_selector(SubbotPanel::onStepFrame));
-    addTextButton(menu, "STEP TICK", centerX + side * 0.55f, row4,
+    addTextButton(menu, "STEP TICK", centerX + side * 0.55f, row5,
         menu_selector(SubbotPanel::onStepTick));
 
-    addTextButton(menu, "CBF", centerX - side * 0.55f, row5,
+    addTextButton(menu, "CBF", centerX - side * 0.55f, row6,
         menu_selector(SubbotPanel::onToggleCBF));
-    addTextButton(menu, "TRAJECTORY", centerX + side * 0.55f, row5,
+    addTextButton(menu, "TRAJECTORY", centerX + side * 0.55f, row6,
         menu_selector(SubbotPanel::onToggleTrajectory));
 
     refreshStatus();
@@ -92,7 +98,7 @@ bool SubbotPanel::init(float width, float height) {
 SubbotPanel* SubbotPanel::create() {
     const auto win = CCDirector::sharedDirector()->getWinSize();
     const float width = std::clamp(win.width * 0.94f, 230.f, 560.f);
-    const float height = std::clamp(win.height * 0.84f, 330.f, 620.f);
+    const float height = std::clamp(win.height * 0.90f, 330.f, 680.f);
     auto* ret = new SubbotPanel();
     if (ret && ret->init(width, height)) {
         ret->autorelease();
@@ -244,11 +250,29 @@ void SubbotPanel::onStepTick(CCObject*) {
 void SubbotPanel::onCursorBack(CCObject*) {
     auto& s = subbot::state();
     if (s.displayedCursor.frame > 0) --s.displayedCursor.frame;
+    s.displayedCursor.substep = 0;
     refreshStatus();
 }
 
 void SubbotPanel::onCursorForward(CCObject*) {
     auto& s = subbot::state();
     if (s.displayedCursor.frame != UINT64_MAX) ++s.displayedCursor.frame;
+    s.displayedCursor.substep = 0;
+    refreshStatus();
+}
+
+void SubbotPanel::onCursorSubBack(CCObject*) {
+    auto& s = subbot::state();
+    const auto count = static_cast<std::uint64_t>(subbot::substepsPerPhysicsTick());
+    if (s.displayedCursor.substep >= count) s.displayedCursor.substep = count - 1;
+    (void)subbot::core::retreat(s.displayedCursor, 1, count);
+    refreshStatus();
+}
+
+void SubbotPanel::onCursorSubForward(CCObject*) {
+    auto& s = subbot::state();
+    const auto count = static_cast<std::uint64_t>(subbot::substepsPerPhysicsTick());
+    if (s.displayedCursor.substep >= count) s.displayedCursor.substep = count - 1;
+    (void)subbot::core::advance(s.displayedCursor, 1, count);
     refreshStatus();
 }
