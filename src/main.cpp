@@ -551,15 +551,18 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
 
             manualAdvance = true;
             if (s.pendingAdvance == subbot::StepAdvance::Substep) {
-                // Execute exactly one configured subdivision, not a complete
-                // 240 Hz tick. The next tap advances the following segment.
+                // Geometry Dash's getModifiedDelta rounds to 1/240-second
+                // quanta. A 1/(240*N) substep therefore rounds to zero if it
+                // is passed through that function. Manual substeps deliberately
+                // bypass that quantizer and return the exact positive delta.
                 manualSubstep = true;
-                const float timewarp = std::min(1.0f, layer->m_gameState.m_timeWarp);
-                const float quantum = std::max(0.0001f, timewarp) /
-                    (240.0f * static_cast<float>(subbot::substepsPerPhysicsTick()));
-                layer->m_extraDelta = quantum;
+                const auto subdivisions = subbot::substepsPerPhysicsTick();
+                const double quantum = subbot::core::manualSubstepDelta(
+                    layer->m_gameState.m_timeWarp, subdivisions
+                );
+                layer->m_extraDelta = 0.0;
                 currentFrameTime = lastFrameTime + quantum;
-                modifiedDelta = GJBaseGameLayer::getModifiedDelta(0.0f);
+                modifiedDelta = quantum;
             } else if (s.pendingAdvance == subbot::StepAdvance::PhysicsTick) {
                 // Feed exactly one vanilla 240 Hz quantum to GD. The CBF
                 // splitter below subdivides the player update within that tick.
@@ -883,34 +886,47 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         PlayLayer::update(dt);
         auto& s = subbot::state();
 
-        auto* node = typeinfo_cast<CCDrawNode*>(this->getChildByID("subbot-trajectory"));
         if (!s.trajectoryEnabled || !m_player1) {
-            if (node) node->clear();
             s.trail.clear();
             s.prediction.clear();
             s.hasPreviousTrajectorySample = false;
             return;
         }
 
+        // Player coordinates are local to the player's actual parent (the
+        // transformed object layer). Drawing them on PlayLayer itself loses
+        // the camera/object-layer transform and can put the path off-screen.
+        auto* playerParent = m_player1->getParent();
+        if (!playerParent) return;
+
+        auto* node = typeinfo_cast<CCDrawNode*>(
+            playerParent->getChildByID("subbot-trajectory")
+        );
         if (!node) {
             node = CCDrawNode::create();
             if (!node) return;
             node->setID("subbot-trajectory");
             node->setPosition({0.f, 0.f});
             node->setVisible(true);
-            this->addChild(node, 10000);
+            playerParent->addChild(node, 10000);
         }
 
         const auto position = m_player1->getPosition();
         const double vy = m_player1->m_yVelocity;
         const bool samplePhysics = dt > 0.0f;
-        double vx = 0.0;
+        double vx = m_player1->m_isGoingLeft
+            ? -std::abs(static_cast<double>(m_player1->m_playerSpeed))
+            :  std::abs(static_cast<double>(m_player1->m_playerSpeed));
         double ay = 0.0;
 
         if (samplePhysics) {
             if (s.hasPreviousTrajectorySample) {
                 const double sampleDt = std::max(1.0e-4, static_cast<double>(dt));
-                vx = (position.x - s.previousTrajectorySample.position.x) / sampleDt;
+                const double sampledVx =
+                    (position.x - s.previousTrajectorySample.position.x) / sampleDt;
+                if (std::isfinite(sampledVx) && std::abs(sampledVx) > 0.01)
+                    vx = sampledVx;
+
                 ay = (vy - s.previousTrajectorySample.verticalVelocity) / sampleDt;
                 ay = std::clamp(ay, -3000.0, 3000.0);
             }
@@ -920,7 +936,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
                 s.trail.erase(s.trail.begin());
 
             s.prediction.clear();
-            constexpr int kPredictionSegments = 24;
+            constexpr int kPredictionSegments = 32;
             constexpr double kPredictionHorizon = 0.55;
             s.prediction.reserve(kPredictionSegments + 1);
             s.prediction.push_back(position);
@@ -938,21 +954,25 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         }
 
         node->clear();
+        if (s.trail.size() == 1) {
+            node->drawDot(s.trail.front(), 2.5f, ccc4f(0.12f, 0.88f, 1.0f, 0.95f));
+        }
         for (std::size_t i = 1; i < s.trail.size(); ++i) {
             const float alpha = static_cast<float>(i) /
                 static_cast<float>(s.trail.size());
-            node->drawSegment(s.trail[i - 1], s.trail[i], 1.8f,
-                ccc4f(0.1f, 0.85f, 1.0f, alpha));
+            node->drawSegment(s.trail[i - 1], s.trail[i], 2.0f,
+                ccc4f(0.12f, 0.88f, 1.0f, alpha));
         }
 
-        // Amber projection: this is a local constant-acceleration estimate,
-        // not a full collision/object-trigger simulation.
+        // Amber forward estimate. The path is deliberately visible even
+        // before two history samples are available. It remains a kinematic
+        // estimate; full Silicate collision/trigger simulation is separate.
         for (std::size_t i = 1; i < s.prediction.size(); ++i) {
-            const float alpha = 0.72f *
+            const float alpha = 0.88f *
                 (1.0f - static_cast<float>(i) /
                 static_cast<float>(s.prediction.size()));
-            node->drawSegment(s.prediction[i - 1], s.prediction[i], 1.35f,
-                ccc4f(1.0f, 0.67f, 0.12f, alpha));
+            node->drawSegment(s.prediction[i - 1], s.prediction[i], 1.8f,
+                ccc4f(1.0f, 0.68f, 0.18f, alpha));
         }
     }
 };
