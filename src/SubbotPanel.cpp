@@ -117,12 +117,8 @@ bool SubbotPanel::init(float width, float height) {
     // Keep Popup's frame but remove the orange/brown tint from GD's default
     // artwork. Tinting the actual NineSlice prevents orange from bleeding
     // through the translucent glass surfaces.
-    if (m_bgSprite) {
-        m_bgSprite->setVisible(true);
-        m_bgSprite->setColor(ccc3(12, 22, 38));
-        m_bgSprite->setOpacity(250);
-    }
-    setTitle("SUBBOT", "goldFont.fnt", 0.66f);
+    if (m_bgSprite) m_bgSprite->setVisible(false);
+    setTitle("SUBBOT", "bigFont.fnt", 0.58f);
 
     const auto win = CCDirector::sharedDirector()->getWinSize();
     const bool compact = width < 500.f && height > width * 1.05f;
@@ -135,8 +131,8 @@ bool SubbotPanel::init(float width, float height) {
     // adapts to phones, tablets, and landscape aspect ratios.
     auto* surface = makeGlassPanel(
         {width - 10.f, height - 10.f},
-        ccc3(12, 22, 38),
-        248,
+        ccc3(10, 18, 31),
+        252,
         16.f
     );
     if (!surface) return false;
@@ -430,9 +426,9 @@ CCMenuItemSpriteExtra* SubbotPanel::addTextButton(
     auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
     if (!label) return nullptr;
     const std::string buttonText(text);
-    if (buttonText == "X STEPPER") m_stepperToggleLabel = label;
-    else if (buttonText == "X TRAJECTORY") m_trajectoryToggleLabel = label;
-    else if (buttonText == "X CBF") m_cbfToggleLabel = label;
+    if (buttonText == "STEPPER") m_stepperToggleLabel = label;
+    else if (buttonText == "TRAJECTORY") m_trajectoryToggleLabel = label;
+    else if (buttonText == "CBF") m_cbfToggleLabel = label;
     label->setColor(ccc3(228, 241, 253));
     const float fit = (buttonWidth * 0.86f) /
         std::max(1.f, label->getContentSize().width);
