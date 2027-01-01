@@ -61,6 +61,7 @@ struct Runtime {
     std::uint32_t holdRepeatDelayMs = 500;
 
     bool hitboxesEnabled = true;
+    bool objectHitboxesEnabled = true;
     bool hitboxTrailEnabled = false;
     // Index of the next requested subdivision inside the current 240 Hz tick.
     std::uint64_t stepperSubstepIndex = 0;
@@ -166,6 +167,7 @@ inline void loadSettings() {
         mod->getSavedValue<std::uint32_t>("stepper-hold-delay-ms", 500), 0, 2000
     );
     s.hitboxesEnabled = mod->getSavedValue<bool>("hitboxes-enabled", true);
+    s.objectHitboxesEnabled = mod->getSavedValue<bool>("object-hitboxes-enabled", true);
     s.hitboxTrailEnabled = mod->getSavedValue<bool>("hitbox-trail-enabled", false);
 
     const auto savedMacro = mod->getSavedValue<std::string>("macro-data", "");
@@ -254,6 +256,7 @@ inline void saveSettings() {
     mod->setSavedValue("stepper-hold-rate", s.holdRepeatRate);
     mod->setSavedValue("stepper-hold-delay-ms", s.holdRepeatDelayMs);
     mod->setSavedValue("hitboxes-enabled", s.hitboxesEnabled);
+    mod->setSavedValue("object-hitboxes-enabled", s.objectHitboxesEnabled);
     mod->setSavedValue("hitbox-trail-enabled", s.hitboxTrailEnabled);
 }
 
