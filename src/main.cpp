@@ -296,6 +296,7 @@ std::uint32_t seekBatchCount(Runtime const& s, std::uint32_t budget) {
 
 void reset() {
     state().seekActive = false;
+    state().seekInterrupted = false;
     stepQueue.clear();
     subbot::clearAdvanceQueue();
     inputVector.clear();
@@ -651,6 +652,7 @@ class $modify(SubbotScheduler, CCScheduler) {
                 if (!playLayer || !playLayer->m_player1 ||
                     playLayer->m_levelEndAnimationStarted) {
                     s.seekActive = false;
+                    s.seekInterrupted = true;
                     subbot::clearAdvanceQueue();
                     pausedTouchInputs.clear();
                 } else {
