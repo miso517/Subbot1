@@ -211,6 +211,8 @@ void Simulator::copyPlayerState(PlayerObject* destination, PlayerObject* source)
     destination->m_isDead = false;
     destination->m_isOutOfBounds = false;
     destination->m_holdingButtons = source->m_holdingButtons;
+    destination->m_maybeLastGroundObject = source->m_maybeLastGroundObject;
+    destination->m_maybeReducedEffects = true;
     // Keep checkpoint-copied touching/used ring and slope-ground state.
     // Clearing these changes orb reuse and slope collision predictions.
     destination->setVisible(false);
