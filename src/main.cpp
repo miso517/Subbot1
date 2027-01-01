@@ -58,10 +58,10 @@ cocos2d::CCDrawNode* makeHudGlassSurface(
                 starts[corner] + 90.f * step /
                     static_cast<float>(segmentsPerCorner - 1)
             );
-            vertices[index++] = {
+            vertices[index++] = cocos2d::CCPoint(
                 centers[corner].x + std::cos(angle) * radius,
                 centers[corner].y + std::sin(angle) * radius
-            };
+            );
         }
     }
 
