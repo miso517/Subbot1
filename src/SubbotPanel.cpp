@@ -449,14 +449,16 @@ void SubbotPanel::refreshStatus() {
         "{}  |  CBF {}  |  TRAJ {}  |  STEP {}\n"
         "EVENTS {}  |  TICK {}  |  SUB {} / {}\n"
         "SUB-FPS {}  |  PRED {:.2f}s / {:.2f}px\n"
-        "HOLD {} RPS / {}ms  |  HITBOX {} / TRAIL {}",
+        "HOLD {} RPS / {}ms  |  PLAYER HB {} / OBJECT HB {} / TRAIL {}",
         mode, s.cbfEnabled ? "ON" : "OFF",
         s.trajectoryEnabled ? "ON" : "OFF", stepper,
         s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
         subdivisions, s.requestedSubFps,
         s.trajectoryLength, s.trajectoryWidth,
         s.holdRepeatRate, s.holdRepeatDelayMs,
-        s.hitboxesEnabled ? "ON" : "OFF", s.hitboxTrailEnabled ? "ON" : "OFF"
+        s.hitboxesEnabled ? "ON" : "OFF",
+        s.objectHitboxesEnabled ? "ON" : "OFF",
+        s.hitboxTrailEnabled ? "ON" : "OFF"
     );
     m_statusLabel->setString(status.c_str());
 
