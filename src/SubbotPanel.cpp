@@ -157,7 +157,7 @@ void SubbotPanel::onRecord(CCObject*) {
         FLAlertLayer::create("Subbot1", "Enter a level first.", "OK")->show();
         return;
     }
-    subbot::startRecording(static_cast<std::uint64_t>(std::max(0, layer->m_currentStep)));
+    subbot::startRecording(subbot::state().timelineTick);
     refreshStatus();
 }
 
@@ -174,7 +174,7 @@ void SubbotPanel::onPlay(CCObject*) {
         FLAlertLayer::create("Subbot1", "Enter a level first.", "OK")->show();
         return;
     }
-    subbot::startPlayback(static_cast<std::uint64_t>(std::max(0, layer->m_currentStep)));
+    subbot::startPlayback(subbot::state().timelineTick);
     if (!subbot::state().playing)
         FLAlertLayer::create("Subbot1", "No macro saved. Record a run first.", "OK")->show();
     refreshStatus();
