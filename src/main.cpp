@@ -10,6 +10,7 @@
 
 #include "Runtime.hpp"
 #include "SubbotPanel.hpp"
+#include "trajectory/Renderer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,10 @@
 #include <vector>
 
 using namespace geode::prelude;
+
+namespace {
+std::unique_ptr<subbot::trajectory::Renderer> g_trajectoryRenderer;
+}
 
 namespace subbot::physics {
 
@@ -901,6 +906,9 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.trail.clear();
         s.prediction.clear();
         s.hasPreviousTrajectorySample = false;
+        g_trajectoryRenderer.reset(
+            subbot::trajectory::Renderer::create(this)
+        );
 
         if (s.cbfEnabled) {
             this->m_clickBetweenSteps = false;
@@ -982,6 +990,12 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         s.prediction.clear();
         s.hasPreviousTrajectorySample = false;
         s.playbackIndex = 0;
+        if (g_trajectoryRenderer) g_trajectoryRenderer->clear();
+    }
+
+    void onExit() {
+        g_trajectoryRenderer.reset();
+        PlayLayer::onExit();
     }
 
     void update(float dt) {
@@ -992,37 +1006,26 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             s.trail.clear();
             s.prediction.clear();
             s.hasPreviousTrajectorySample = false;
+            if (g_trajectoryRenderer) {
+                g_trajectoryRenderer->clear();
+                g_trajectoryRenderer->setVisible(false);
+            }
             return;
         }
 
-        // Match Silicate's renderer placement: a draw node is a sibling of
-        // GD's debug draw layer, never a child of the batched player sprites.
-        // CCSpriteBatchNode only batches sprites and is not a safe parent for
-        // CCDrawNode. Convert the player's world position into this renderer
-        // parent's local coordinates so camera/object-layer transforms match.
-        auto* rendererParent = m_debugDrawNode ? m_debugDrawNode->getParent() : nullptr;
-        if (!rendererParent) rendererParent = m_objectLayer;
-        if (!rendererParent) return;
-
-        auto* node = typeinfo_cast<CCDrawNode*>(
-            rendererParent->getChildByID("subbot-trajectory")
-        );
-        if (!node) {
-            node = CCDrawNode::create();
-            if (!node) return;
-            node->setID("subbot-trajectory");
-            node->setPosition({0.f, 0.f});
-            node->setVisible(true);
-            node->setBlendFunc(ccBlendFunc{770, 771});
-            // Silicate's TrajectoryDrawNode disables area-fill mode so
-            // drawSegment strokes remain visible as thin outlines on mobile.
-            node->m_bUseArea = false;
-            const int z = m_uiLayer ? m_uiLayer->getZOrder() + 10000 : 10000;
-            rendererParent->addChild(node, z);
+        if (!g_trajectoryRenderer) {
+            g_trajectoryRenderer.reset(
+                subbot::trajectory::Renderer::create(this)
+            );
         }
+        if (!g_trajectoryRenderer) return;
+        g_trajectoryRenderer->setVisible(true);
 
-        const auto worldPosition = m_player1->convertToWorldSpace({0.f, 0.f});
-        const auto position = rendererParent->convertToNodeSpace(worldPosition);
+        // Points are transformed into the exact parent used by Silicate's
+        // TrajectoryRenderer (the parent of GD's debug draw node).
+        const auto position = g_trajectoryRenderer->convertPlayerPoint(
+            m_player1, m_player1->getPosition()
+        );
         const double vy = m_player1->m_yVelocity;
         const bool samplePhysics = dt > 0.0f;
         double vx = m_player1->m_isGoingLeft
@@ -1064,54 +1067,57 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             s.hasPreviousTrajectorySample = true;
         }
 
-        node->clear();
-        node->setVisible(true);
-        if (s.trail.size() == 1) {
-            node->drawDot(s.trail.front(), 2.5f, ccc4f(0.12f, 0.88f, 1.0f, 0.95f));
-        }
-        for (std::size_t i = 1; i < s.trail.size(); ++i) {
-            const float alpha = static_cast<float>(i) /
-                static_cast<float>(s.trail.size());
-            node->drawSegment(s.trail[i - 1], s.trail[i], 2.0f,
-                ccc4f(0.12f, 0.88f, 1.0f, alpha));
+        std::vector<subbot::trajectory::Path> paths;
+        paths.reserve(3);
+
+        if (!s.trail.empty()) {
+            subbot::trajectory::Path trail;
+            trail.width = 2.0f;
+            trail.color = ccc4f(0.12f, 0.88f, 1.0f, 0.82f);
+            trail.points = s.trail;
+            paths.push_back(std::move(trail));
         }
 
-        // Draw a dark outer stroke and a bright inner stroke. This makes
-        // the prediction readable over both bright and dark level objects.
-        // The player outline at the current sample also confirms the renderer
-        // is aligned to the same transformed layer as the game.
-        for (std::size_t i = 1; i < s.prediction.size(); ++i) {
-            const float alpha = 0.96f *
-                (1.0f - static_cast<float>(i) /
-                static_cast<float>(s.prediction.size()));
-            node->drawSegment(s.prediction[i - 1], s.prediction[i], 5.0f,
-                ccc4f(0.035f, 0.055f, 0.08f, alpha));
-            node->drawSegment(s.prediction[i - 1], s.prediction[i], 2.2f,
-                ccc4f(1.0f, 0.68f, 0.18f, alpha));
-        }
+        if (s.prediction.size() > 1) {
+            subbot::trajectory::Path outline;
+            outline.width = 5.0f;
+            outline.color = ccc4f(0.035f, 0.055f, 0.08f, 0.96f);
+            outline.points = s.prediction;
+            paths.push_back(std::move(outline));
 
-        // Silicate draws the predicted death box at the end of a simulated
-        // trajectory. Until the collision-aware simulator is ported, show a
-        // clear player-sized endpoint outline rather than implying collisions
-        // have been simulated.
-        if (!s.prediction.empty()) {
+            subbot::trajectory::Path prediction;
+            prediction.width = 2.2f;
+            prediction.color = ccc4f(1.0f, 0.68f, 0.18f, 0.96f);
+            prediction.points = s.prediction;
+            paths.push_back(std::move(prediction));
+
+            // Silicate's death-box renderer draws both outer and inner
+            // player outlines. Until its collision simulator is ported, this
+            // rectangle is explicitly a projected player box, not a death box.
             const auto end = s.prediction.back();
             const auto size = m_player1->getContentSize();
             const float halfW = std::max(7.f, size.width * m_player1->getScaleX() * 0.5f);
             const float halfH = std::max(7.f, size.height * m_player1->getScaleY() * 0.5f);
-            const cocos2d::CCPoint corners[4] = {
-                {end.x - halfW, end.y - halfH},
-                {end.x + halfW, end.y - halfH},
-                {end.x + halfW, end.y + halfH},
-                {end.x - halfW, end.y + halfH}
+            subbot::trajectory::Path boxPath;
+            subbot::trajectory::DeathBox box{};
+            box.rect = {end.x - halfW, end.y - halfH, halfW * 2.f, halfH * 2.f};
+            box.inner = {
+                end.x - halfW * 0.55f, end.y - halfH * 0.55f,
+                halfW * 1.1f, halfH * 1.1f
             };
-            for (int i = 0; i < 4; ++i) {
-                const auto& a = corners[i];
-                const auto& b = corners[(i + 1) % 4];
-                node->drawSegment(a, b, 3.0f, ccc4f(0.02f, 0.035f, 0.05f, 0.96f));
-                node->drawSegment(a, b, 1.25f, ccc4f(1.0f, 0.84f, 0.42f, 1.0f));
-            }
+            box.rotation = m_player1->getRotation();
+            box.width = 1.35f;
+            box.rotatedColor = ccc4f(0.02f, 0.035f, 0.05f, 0.98f);
+            box.color = ccc4f(1.0f, 0.84f, 0.42f, 0.98f);
+            box.innerColor = ccc4f(0.02f, 0.035f, 0.05f, 0.72f);
+            boxPath.death = box;
+            paths.push_back(std::move(boxPath));
         }
+
+        g_trajectoryRenderer->draw(
+            paths,
+            subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom)
+        );
     }
 };
 
