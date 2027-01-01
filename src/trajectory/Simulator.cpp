@@ -332,6 +332,7 @@ void Simulator::simulatePath(
             0.88f
         );
     }
+    bool secondaryDied = false;
     if (syncBoth) {
         secondaryPath.color = ccc4f(
             1.0f - path.color.r,
@@ -409,7 +410,7 @@ void Simulator::simulatePath(
         fake->updateRotation(delta);
         fake->m_shipRotation = fake->getPosition();
 
-        if (syncBoth && !hasDied(otherFake) && !otherFake->m_isDead) {
+        if (syncBoth && !secondaryDied && !hasDied(otherFake) && !otherFake->m_isDead) {
             otherFake->resetTouchedRings(false);
             otherFake->resetCollisionLog(false);
             otherFake->m_playEffects = false;
@@ -421,22 +422,24 @@ void Simulator::simulatePath(
 
         const int collision = layer->checkCollisions(fake, delta, false);
         int otherCollision = 0;
-        if (syncBoth && !hasDied(otherFake) && !otherFake->m_isDead)
+        if (syncBoth && !secondaryDied && !hasDied(otherFake) && !otherFake->m_isDead)
             otherCollision = layer->checkCollisions(otherFake, delta, false);
 
         simphys::checkSpawnObjects(layer, fake);
-        if (syncBoth && !hasDied(otherFake) && !otherFake->m_isDead)
+        if (syncBoth && !secondaryDied && !hasDied(otherFake) && !otherFake->m_isDead)
             simphys::checkSpawnObjects(layer, otherFake);
 
         path.points.push_back(fake->getPosition());
-        if (syncBoth) secondaryPath.points.push_back(otherFake->getPosition());
+        if (syncBoth && !secondaryDied)
+            secondaryPath.points.push_back(otherFake->getPosition());
         if (collision == 1 || hasDied(fake) || fake->m_isDead) {
             path.death = makeDeathBox(fake, baseWidth * 0.65f);
             break;
         }
-        if (syncBoth && (otherCollision == 1 || hasDied(otherFake) || otherFake->m_isDead)) {
+        if (syncBoth && !secondaryDied &&
+            (otherCollision == 1 || hasDied(otherFake) || otherFake->m_isDead)) {
             secondaryPath.death = makeDeathBox(otherFake, baseWidth * 0.65f);
-            break;
+            secondaryDied = true;
         }
     }
 
