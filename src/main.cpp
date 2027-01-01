@@ -520,6 +520,26 @@ class $modify(SubbotScheduler, CCScheduler) {
 
         auto* playLayer = PlayLayer::get();
         if (s.stepperEnabled && s.stepperPaused) {
+            // Mobile input is initially stored in m_queuedButtons; with a
+            // paused scheduler it never reaches handleButton/processCommands.
+            // Capture the real GD command queue before the paused-frame clear.
+            // This is the missing Echo-like behavior: touch anywhere, then
+            // advance, and the queued press is applied in that exact advance.
+            if (playLayer && !playLayer->m_queuedButtons.empty()) {
+                for (const auto& command : playLayer->m_queuedButtons) {
+                    const int button = static_cast<int>(command.m_button);
+                    if (button >= 1 && button <= 3) {
+                        pausedTouchInputs.push_back(TimedInput{
+                            button,
+                            command.m_isPlayer2,
+                            command.m_isPush,
+                            true
+                        });
+                    }
+                }
+                playLayer->m_queuedButtons.clear();
+            }
+
             if (s.pendingAdvance == subbot::StepAdvance::None) {
                 lastFrameTime = currentFrameTime;
                 inputVector.clear();
@@ -527,21 +547,13 @@ class $modify(SubbotScheduler, CCScheduler) {
                 pendingInputs.clear();
                 firstFrame = true;
                 skipUpdate = true;
-                if (playLayer) playLayer->m_queuedButtons.clear();
             } else if (playLayer && !pausedTouchInputs.empty()) {
-                // Match Echo's stepper input semantics: preserve the normal
-                // PlayLayer input path, but inject one queued edge immediately
-                // before the one real scheduler update that advances physics.
-                // Jump is GD button 0 at the PlayLayer API (PlayerButton::Jump
-                // is 1 in handleButton/CBF commands).
+                // Deliver only one edge per explicit advance. A quick tap's
+                // DOWN and UP stay separate, so the player gets one physics
+                // update with Jump held before the next step releases it.
                 const auto input = pausedTouchInputs.front();
                 pausedTouchInputs.erase(pausedTouchInputs.begin());
                 s.injecting = true;
-                // Echo advances by applying PlayLayer's jump action before
-                // the scheduler tick. On Android, the bound equivalent is
-                // GJBaseGameLayer::handleButton(bool, button, isPlayer1).
-                // Use the game's real handler (button 1 = Jump), not a direct
-                // PlayerObject state toggle, so jump events and counters fire.
                 static_cast<GJBaseGameLayer*>(playLayer)->handleButton(
                     input.down, input.button, !input.player2
                 );
