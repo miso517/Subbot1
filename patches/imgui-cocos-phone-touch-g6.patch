@@ -19,7 +19,7 @@
  	io.KeyAlt = kb->getAltKeyPressed() || kb->getCommandKeyPressed(); // look
 --- a/src/hooks.cpp
 +++ b/src/hooks.cpp
-@@ -222,7 +222,8 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
+@@ -222,8 +222,8 @@ class $modify(ImGuiCocosCCTouchDispatcher, CCTouchDispatcher) {
  		if (!touch) return CCTouchDispatcher::touches(touches, event, type);
  
  		// add mouse source events, so imgui can handle touches right
