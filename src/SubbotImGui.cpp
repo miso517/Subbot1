@@ -423,7 +423,7 @@ void drawTrajectoryTab(PlayLayer* layer) {
 void drawMiniDock(PlayLayer* layer, float scale) {
     const auto display = ImGui::GetIO().DisplaySize;
     const float width = std::min(display.x - 16.0f, 620.0f * scale);
-    const float height = 94.0f * scale;
+    const float height = 108.0f * scale;
     ImGui::SetNextWindowPos(
         ImVec2(8.0f, display.y - height - 8.0f),
         ImGuiCond_Always
