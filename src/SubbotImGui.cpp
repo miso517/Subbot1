@@ -422,10 +422,14 @@ void drawTrajectoryTab(PlayLayer* layer) {
 
 void drawMiniDock(PlayLayer* layer, float scale) {
     const auto display = ImGui::GetIO().DisplaySize;
-    const float width = std::min(display.x - 16.0f, 520.0f * scale);
-    ImGui::SetNextWindowPos(ImVec2(8.0f, display.y - 60.0f * scale), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(width, 52.0f * scale), ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.90f);
+    const float width = std::min(display.x - 16.0f, 620.0f * scale);
+    const float height = 94.0f * scale;
+    ImGui::SetNextWindowPos(
+        ImVec2(8.0f, display.y - height - 8.0f),
+        ImGuiCond_Always
+    );
+    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.92f);
 
     const auto flags = ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
@@ -434,22 +438,44 @@ void drawMiniDock(PlayLayer* layer, float scale) {
     if (ImGui::Begin("##subbot-mini-dock", nullptr, flags)) {
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         const float available = ImGui::GetContentRegionAvail().x;
-        const float openWidth = std::min(96.0f * scale, available * 0.32f);
-        const float actionWidth = std::max(42.0f * scale,
-            (available - openWidth - spacing * 3.0f) / 3.0f);
-        if (ImGui::Button("SUBBOT", ImVec2(openWidth, 34.0f * scale)))
+        const float buttonWidth = (available - spacing * 3.0f) / 4.0f;
+        const ImVec2 buttonSize(buttonWidth, 31.0f * scale);
+
+        if (ImGui::Button("SUBBOT", buttonSize))
             g_panelOpen = true;
         ImGui::SameLine();
+
         ImGui::BeginDisabled(!layer);
-        holdButton("SUB", ImVec2(actionWidth, 34.0f * scale), 0,
+        holdButton("SUBSTEP", buttonSize, 0,
             subbot::StepAdvance::Substep);
         ImGui::SameLine();
-        holdButton("FRAME", ImVec2(actionWidth, 34.0f * scale), 1,
+        holdButton("FRAME", buttonSize, 1,
             subbot::StepAdvance::Frame);
         ImGui::SameLine();
+        holdButton("TICK", buttonSize, 2,
+            subbot::StepAdvance::PhysicsTick);
+
         auto& s = subbot::state();
-        if (ImGui::Button(s.hitboxesEnabled ? "HB ON" : "HB OFF",
-                ImVec2(actionWidth, 34.0f * scale))) {
+        const float thirdWidth = (available - spacing * 2.0f) / 3.0f;
+        const ImVec2 thirdSize(thirdWidth, 31.0f * scale);
+        if (ImGui::Button(s.stepperEnabled ? "STEPPER ON" : "STEPPER OFF", thirdSize)) {
+            if (s.stepperEnabled) {
+                s.stepperEnabled = false;
+                s.stepperPaused = true;
+                subbot::clearAdvanceQueue();
+                s.stepperSubstepIndex = 0;
+                subbot::physics::clearBackstepHistory();
+                subbot::physics::reset();
+            } else {
+                enableStepper(layer);
+                notify("Stepper enabled and paused.");
+            }
+        }
+        ImGui::SameLine();
+        holdButton("BACK", thirdSize, 3,
+            subbot::StepAdvance::None, true);
+        ImGui::SameLine();
+        if (ImGui::Button(s.hitboxesEnabled ? "HITBOX ON" : "HITBOX OFF", thirdSize)) {
             s.hitboxesEnabled = !s.hitboxesEnabled;
             if (!s.hitboxesEnabled) s.hitboxTrailEnabled = false;
             subbot::saveSettings();
