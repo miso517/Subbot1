@@ -114,10 +114,14 @@ void addGloss(cocos2d::CCNode* parent, float width, float height, float alpha = 
 bool SubbotPanel::init(float width, float height) {
     if (!Popup::init(width, height, "GJ_square01.png")) return false;
 
-    // Popup's default GJ_square01 background is the orange/brown surface
-    // visible in the screen recording. Hide it entirely and draw our own
-    // cool translucent glass surfaces below.
-    if (m_bgSprite) m_bgSprite->setOpacity(0);
+    // Keep Popup's frame but remove the orange/brown tint from GD's default
+    // artwork. Tinting the actual NineSlice prevents orange from bleeding
+    // through the translucent glass surfaces.
+    if (m_bgSprite) {
+        m_bgSprite->setVisible(true);
+        m_bgSprite->setColor(ccc3(12, 22, 38));
+        m_bgSprite->setOpacity(250);
+    }
     setTitle("SUBBOT", "goldFont.fnt", 0.66f);
 
     const auto win = CCDirector::sharedDirector()->getWinSize();
@@ -131,8 +135,8 @@ bool SubbotPanel::init(float width, float height) {
     // adapts to phones, tablets, and landscape aspect ratios.
     auto* surface = makeGlassPanel(
         {width - 10.f, height - 10.f},
-        ccc3(17, 28, 43),
-        226,
+        ccc3(12, 22, 38),
+        248,
         16.f
     );
     if (!surface) return false;
@@ -148,7 +152,7 @@ bool SubbotPanel::init(float width, float height) {
         const float right = width - 18.f;
         const float bottom = 8.f;
         const float top = height - 18.f;
-        const ccColor4F edgeColor = ccc4f(0.68f, 0.84f, 1.f, 0.34f);
+        const ccColor4F edgeColor = ccc4f(0.68f, 0.84f, 1.f, 0.12f);
         edge->drawSegment({left, bottom}, {right, bottom}, 0.7f, edgeColor);
         edge->drawSegment({left, top}, {right, top}, 0.7f, edgeColor);
         edge->drawSegment({left, bottom}, {left, top}, 0.7f, edgeColor);
@@ -203,7 +207,7 @@ bool SubbotPanel::init(float width, float height) {
 
     m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
     if (!m_statusLabel) return false;
-    m_statusLabel->setScale(std::clamp(m_fontScale * 0.92f, 0.30f, 0.44f));
+    m_statusLabel->setScale(std::clamp(m_fontScale * 1.35f, 0.42f, 0.58f));
     m_statusLabel->setColor(ccc3(190, 215, 238));
     m_statusLabel->setPosition({centerX, height * 0.675f});
     m_statusLabel->setWidth(width * 0.90f);
@@ -271,8 +275,8 @@ bool SubbotPanel::init(float width, float height) {
     const float cardHeight = height * 0.465f;
     auto* card = makeGlassPanel(
         {cardWidth, cardHeight},
-        ccc3(224, 235, 250),
-        20,
+        ccc3(34, 53, 76),
+        164,
         15.f
     );
     if (card) {
@@ -293,7 +297,7 @@ bool SubbotPanel::init(float width, float height) {
             const float right = centerX + cardWidth * 0.5f;
             const float bottom = height * 0.275f - cardHeight * 0.5f;
             const float top = height * 0.275f + cardHeight * 0.5f;
-            const auto borderColor = ccc4f(0.88f, 0.92f, 1.0f, 0.14f);
+            const auto borderColor = ccc4f(0.70f, 0.84f, 1.0f, 0.10f);
             border->drawSegment({left + 15.f, bottom}, {right - 15.f, bottom}, 0.8f, borderColor);
             border->drawSegment({left + 15.f, top}, {right - 15.f, top}, 0.8f, borderColor);
             border->drawSegment({left, bottom + 15.f}, {left, top - 15.f}, 0.8f, borderColor);
@@ -327,15 +331,19 @@ bool SubbotPanel::init(float width, float height) {
     addTextButton(m_pages[0], "SAVE .SLC", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onExportSlc));
 
-    // ASSIST tab.
-    addTextButton(m_pages[1], "X CBF", leftX, buttonY1, buttonWidth, buttonHeight,
+    // ASSIST tab: core toggles plus the Silicate-style hitbox overlay.
+    addTextButton(m_pages[1], "CBF", leftX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onToggleCBF));
-    addTextButton(m_pages[1], "X TRAJECTORY", rightX, buttonY1, buttonWidth, buttonHeight,
+    addTextButton(m_pages[1], "TRAJECTORY", rightX, buttonY1, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onToggleTrajectory));
-    addTextButton(m_pages[1], "X STEPPER", leftX, buttonY2, buttonWidth, buttonHeight,
+    addTextButton(m_pages[1], "STEPPER", leftX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onToggleStepper));
     addTextButton(m_pages[1], "PAUSE / RUN", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onTogglePause));
+    addTextButton(m_pages[1], "HITBOXES", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleHitboxes));
+    addTextButton(m_pages[1], "HB TRAIL", rightX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onToggleHitboxTrail));
 
     // PREDICTION tab mirrors Silicate's trajectory settings card.
     addTextButton(m_pages[2], "X TRAIL", leftX, buttonY1, buttonWidth, buttonHeight,
@@ -358,6 +366,10 @@ bool SubbotPanel::init(float width, float height) {
         menu_selector(SubbotPanel::onStepTick), true);
     addTextButton(m_pages[3], "BACK", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onBackstep), true);
+    addTextButton(m_pages[3], "HOLD RATE -", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onHoldRateDown));
+    addTextButton(m_pages[3], "HOLD RATE +", rightX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onHoldRateUp));
 
     // TOOLS tab.
     addTextButton(m_pages[4], "CURSOR -", leftX, buttonY1, buttonWidth, buttonHeight,
@@ -368,6 +380,10 @@ bool SubbotPanel::init(float width, float height) {
         menu_selector(SubbotPanel::onCursorSubBack));
     addTextButton(m_pages[4], "SUBSTEP +", rightX, buttonY2, buttonWidth, buttonHeight,
         menu_selector(SubbotPanel::onCursorSubForward));
+    addTextButton(m_pages[4], "HOLD DELAY -", leftX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onHoldDelayDown));
+    addTextButton(m_pages[4], "HOLD DELAY +", rightX, buttonY3, buttonWidth, buttonHeight,
+        menu_selector(SubbotPanel::onHoldDelayUp));
     setPage(0);
 
     refreshStatus();
@@ -462,12 +478,15 @@ void SubbotPanel::refreshStatus() {
     const auto status = fmt::format(
         "{}  |  CBF {}  |  TRAJ {}  |  STEP {}\n"
         "EVENTS {}  |  TICK {}  |  SUB {} / {}\n"
-        "SUB-FPS {}  |  PRED {:.2f}s / {:.2f}px",
+        "SUB-FPS {}  |  PRED {:.2f}s / {:.2f}px\n"
+        "HOLD {} RPS / {}ms  |  HITBOX {} / TRAIL {}",
         mode, s.cbfEnabled ? "ON" : "OFF",
         s.trajectoryEnabled ? "ON" : "OFF", stepper,
         s.macro.size(), s.displayedCursor.frame, s.displayedCursor.substep,
         subdivisions, s.requestedSubFps,
-        s.trajectoryLength, s.trajectoryWidth
+        s.trajectoryLength, s.trajectoryWidth,
+        s.holdRepeatRate, s.holdRepeatDelayMs,
+        s.hitboxesEnabled ? "ON" : "OFF", s.hitboxTrailEnabled ? "ON" : "OFF"
     );
     m_statusLabel->setString(status.c_str());
 
@@ -502,7 +521,7 @@ void SubbotPanel::onSubFpsChanged(std::string const& value) {
     if (s.requestedSubFps != parsed) {
         s.requestedSubFps = parsed;
         s.stepperSubstepIndex = 0;
-        s.pendingAdvance = subbot::StepAdvance::None;
+        subbot::clearAdvanceQueue();
         subbot::physics::reset();
         subbot::saveSettings();
     }
@@ -620,7 +639,7 @@ void SubbotPanel::onToggleStepper(CCObject*) {
 
     s.stepperEnabled = !s.stepperEnabled;
     s.stepperPaused = s.stepperEnabled;
-    s.pendingAdvance = subbot::StepAdvance::None;
+    subbot::clearAdvanceQueue();
     s.stepperSubstepIndex = 0;
     if (s.stepperEnabled) {
         subbot::physics::beginBackstepHistory(layer);
@@ -638,8 +657,52 @@ void SubbotPanel::onTogglePause(CCObject*) {
         return;
     }
 
-    s.pendingAdvance = subbot::StepAdvance::None;
+    subbot::clearAdvanceQueue();
     s.stepperPaused = !s.stepperPaused;
+    refreshStatus();
+}
+
+void SubbotPanel::onToggleHitboxes(CCObject*) {
+    auto& s = subbot::state();
+    s.hitboxesEnabled = !s.hitboxesEnabled;
+    if (!s.hitboxesEnabled) s.hitboxTrailEnabled = false;
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onToggleHitboxTrail(CCObject*) {
+    auto& s = subbot::state();
+    s.hitboxTrailEnabled = !s.hitboxTrailEnabled;
+    if (s.hitboxTrailEnabled) s.hitboxesEnabled = true;
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onHoldRateDown(CCObject*) {
+    auto& s = subbot::state();
+    s.holdRepeatRate = s.holdRepeatRate <= 5 ? 1 : s.holdRepeatRate - 5;
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onHoldRateUp(CCObject*) {
+    auto& s = subbot::state();
+    s.holdRepeatRate = std::min<std::uint32_t>(240, s.holdRepeatRate + 5);
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onHoldDelayDown(CCObject*) {
+    auto& s = subbot::state();
+    s.holdRepeatDelayMs = s.holdRepeatDelayMs <= 25 ? 0 : s.holdRepeatDelayMs - 25;
+    subbot::saveSettings();
+    refreshStatus();
+}
+
+void SubbotPanel::onHoldDelayUp(CCObject*) {
+    auto& s = subbot::state();
+    s.holdRepeatDelayMs = std::min<std::uint32_t>(2000, s.holdRepeatDelayMs + 25);
+    subbot::saveSettings();
     refreshStatus();
 }
 
@@ -655,7 +718,7 @@ void SubbotPanel::onStepSubstep(CCObject*) {
         subbot::physics::beginBackstepHistory(layer);
     }
     s.stepperPaused = true;
-    s.pendingAdvance = subbot::StepAdvance::Substep;
+    subbot::queueAdvance(subbot::StepAdvance::Substep);
     refreshStatus();
 }
 
@@ -671,7 +734,7 @@ void SubbotPanel::onStepFrame(CCObject*) {
         subbot::physics::beginBackstepHistory(layer);
     }
     s.stepperPaused = true;
-    s.pendingAdvance = subbot::StepAdvance::Frame;
+    subbot::queueAdvance(subbot::StepAdvance::Frame);
     refreshStatus();
 }
 
@@ -687,7 +750,7 @@ void SubbotPanel::onStepTick(CCObject*) {
         subbot::physics::beginBackstepHistory(layer);
     }
     s.stepperPaused = true;
-    s.pendingAdvance = subbot::StepAdvance::PhysicsTick;
+    subbot::queueAdvance(subbot::StepAdvance::PhysicsTick);
     refreshStatus();
 }
 
