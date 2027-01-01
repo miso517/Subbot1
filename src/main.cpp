@@ -227,6 +227,7 @@ bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
             ++restored;
         }
         s.seekActive = false;
+        s.seekInterrupted = false;
         s.playing = false;
         s.recording = false;
         return s.timelineTick == targetTick &&
@@ -241,6 +242,7 @@ bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
 
     s.seekTargetTick = targetTick;
     s.seekTargetSubstep = targetSubstep;
+    s.seekInterrupted = false;
     s.seekActive = true;
     return true;
 }
@@ -248,6 +250,7 @@ bool startSeek(PlayLayer* layer, std::uint64_t targetTick,
 void cancelSeek() {
     auto& s = state();
     s.seekActive = false;
+    s.seekInterrupted = false;
     clearAdvanceQueue();
     pausedTouchInputs.clear();
     reset();
@@ -729,6 +732,7 @@ class $modify(SubbotScheduler, CCScheduler) {
                         !activeLayer->m_player1 ||
                         activeLayer->m_levelEndAnimationStarted) {
                         s.seekActive = false;
+                        s.seekInterrupted = true;
                         subbot::clearAdvanceQueue();
                         pausedTouchInputs.clear();
                         break;
@@ -741,6 +745,7 @@ class $modify(SubbotScheduler, CCScheduler) {
              (s.timelineTick == s.seekTargetTick &&
               s.stepperSubstepIndex >= s.seekTargetSubstep))) {
             s.seekActive = false;
+            s.seekInterrupted = false;
             subbot::clearAdvanceQueue();
         }
     }
@@ -1202,9 +1207,10 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         g_trajectoryRenderer.reset(
             subbot::trajectory::Renderer::create(this)
         );
-        subbot::trajectory::simulator().shutdown();
         if (s.trajectoryEnabled)
-            subbot::trajectory::simulator().init(this);
+            subbot::trajectory::simulator().resetAttempt(this);
+        else
+            subbot::trajectory::simulator().shutdown();
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
