@@ -65,6 +65,7 @@ struct Runtime {
 
     // Fast seek advances the real physics pipeline in bounded scheduler batches.
     bool seekActive = false;
+    bool seekInterrupted = false;
     std::uint64_t seekTargetTick = 0;
     std::uint64_t seekTargetSubstep = 0;
 
