@@ -458,17 +458,22 @@ Step popStepQueue() {
     auto& s = state();
     auto* layer = PlayLayer::get();
 
-    // Apply CBF/macro input at its exact physics boundary using GD's own
-    // handler. All injected events bypass our paused-touch capture hook;
-    // otherwise native taps are accidentally captured a second time.
+    // Apply the previous boundary's input directly to PlayerObject before
+    // simulating the interval that follows it. handleButton() only re-queues
+    // commands after processCommands has already run in this update.
     if (layer && !pendingInputs.empty()) {
         s.activePhysicsTick = pendingTick;
         s.activeFraction = pendingFraction;
         s.activeSubstep = pendingSubstep;
         for (const auto& input : pendingInputs) {
+            auto* player = input.player2 ? layer->m_player2 : layer->m_player1;
+            if (!player) continue;
+            const bool wasInjecting = s.injecting;
             s.injecting = true;
-            layer->handleButton(input.down, input.button, !input.player2);
-            s.injecting = false;
+            const auto button = static_cast<PlayerButton>(input.button);
+            if (input.down) player->pushButton(button);
+            else player->releaseButton(button);
+            s.injecting = wasInjecting;
         }
     }
     pendingInputs.clear();
@@ -553,16 +558,21 @@ class $modify(SubbotScheduler, CCScheduler) {
                 firstFrame = true;
                 skipUpdate = true;
             } else if (playLayer && !pausedTouchInputs.empty()) {
-                // Deliver only one edge per explicit advance. A quick tap's
-                // DOWN and UP stay separate, so the player gets one physics
-                // update with Jump held before the next step releases it.
+                // Echo-style frame advance: apply the real PlayerObject button
+                // edge immediately before this scheduler update. Do not route
+                // this back through handleButton(), which only queues another
+                // command and can miss the manual physics boundary.
                 const auto input = pausedTouchInputs.front();
                 pausedTouchInputs.erase(pausedTouchInputs.begin());
-                s.injecting = true;
-                static_cast<GJBaseGameLayer*>(playLayer)->handleButton(
-                    input.down, input.button, !input.player2
-                );
-                s.injecting = false;
+                auto* player = input.player2 ? playLayer->m_player2 : playLayer->m_player1;
+                if (player) {
+                    const bool wasInjecting = s.injecting;
+                    s.injecting = true;
+                    const auto button = static_cast<PlayerButton>(input.button);
+                    if (input.down) player->pushButton(button);
+                    else player->releaseButton(button);
+                    s.injecting = wasInjecting;
+                }
             }
         }
 
@@ -686,6 +696,38 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
 };
 
 class $modify(SubbotPlayerObject, PlayerObject) {
+    bool pushButton(PlayerButton button) {
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+        if (layer && (this == layer->m_player1 || this == layer->m_player2) &&
+            s.stepperEnabled && s.stepperPaused && !s.injecting) {
+            subbot::physics::pausedTouchInputs.push_back({
+                static_cast<int>(button),
+                this == layer->m_player2,
+                true,
+                true
+            });
+            return true;
+        }
+        return PlayerObject::pushButton(button);
+    }
+
+    bool releaseButton(PlayerButton button) {
+        auto& s = subbot::state();
+        auto* layer = PlayLayer::get();
+        if (layer && (this == layer->m_player1 || this == layer->m_player2) &&
+            s.stepperEnabled && s.stepperPaused && !s.injecting) {
+            subbot::physics::pausedTouchInputs.push_back({
+                static_cast<int>(button),
+                this == layer->m_player2,
+                false,
+                true
+            });
+            return true;
+        }
+        return PlayerObject::releaseButton(button);
+    }
+
     void update(float stepDelta) {
         using namespace subbot::physics;
         auto& s = subbot::state();
