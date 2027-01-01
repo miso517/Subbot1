@@ -539,6 +539,12 @@ void draw() {
     }
 
     auto* layer = PlayLayer::get();
+    // A visible full panel must receive the first touch even when the previous
+    // frame's mouse position was outside the window. In compact mode, let
+    // gameplay touches pass through everywhere except ImGui-owned controls.
+    ImGuiCocos::get().setInputMode(g_panelOpen
+        ? ImGuiCocos::InputMode::Blocking
+        : ImGuiCocos::InputMode::Default);
     if (g_panelOpen) drawPanel(layer, scale);
     else drawMiniDock(layer, scale);
     pruneHoldStates();
@@ -586,7 +592,7 @@ void initialize() {
     ImGuiCocos::get()
         .setup([] { setupStyle(); })
         .draw([] { draw(); });
-    ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Default);
+    ImGuiCocos::get().setInputMode(ImGuiCocos::InputMode::Blocking);
 }
 
 void open() {
