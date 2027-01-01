@@ -388,12 +388,18 @@ void drawStepperTab(PlayLayer* layer) {
     ImGui::Text("Queued advances: %zu", s.advanceQueue.size());
     if (s.seekActive) {
         ImGui::TextColored(ImVec4(0.22f, 0.88f, 0.72f, 1.0f),
-            "SIMULATING  ->  %llu : %llu",
+            "SIMULATING  %llu : %llu  ->  %llu : %llu",
+            static_cast<unsigned long long>(s.timelineTick),
+            static_cast<unsigned long long>(s.stepperSubstepIndex),
             static_cast<unsigned long long>(s.seekTargetTick),
             static_cast<unsigned long long>(s.seekTargetSubstep));
         if (ImGui::SmallButton("CANCEL SEEK"))
             subbot::physics::cancelSeek();
     } else {
+        if (s.seekInterrupted) {
+            ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.34f, 1.0f),
+                "Seek stopped because the attempt ended before the target.");
+        }
         drawSubstepSearcher(layer);
     }
 
