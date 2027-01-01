@@ -5,7 +5,6 @@
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/CCScheduler.hpp>
-#include <Geode/cocos/draw_nodes/CCDrawNode.h>
 #include <Geode/binding/CheckpointObject.hpp>
 
 #include "Runtime.hpp"
@@ -548,7 +547,7 @@ class $modify(SubbotMenuLayer, MenuLayer) {
             this->m_clickOnSteps = false;
         }
 
-                        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
+        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         return true;
     }
 
