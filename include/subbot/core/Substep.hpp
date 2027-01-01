@@ -54,6 +54,23 @@ struct SubstepPlan {
         (240.0 * static_cast<double>(subdivisionsPerTick));
 }
 
+// Manual stepping already knows the exact delta supplied to the game. Prefer
+// it over subtracting large monotonic timestamps, where very small 64-bit-rate
+// substeps can be rounded to zero by floating-point precision.
+[[nodiscard]] inline double resolveFrameDelta(
+    double wallClockDelta,
+    double exactSimulationDelta,
+    bool explicitAdvance
+) noexcept {
+    if (explicitAdvance && std::isfinite(exactSimulationDelta) &&
+        exactSimulationDelta > 0.0) {
+        return exactSimulationDelta;
+    }
+    return std::isfinite(wallClockDelta) && wallClockDelta > 0.0
+        ? wallClockDelta
+        : 0.0;
+}
+
 // The requested value may be as large as UINT64_MAX, but actual per-frame work
 // is always limited by maxExecutedSubsteps. This prevents accidental hangs.
 [[nodiscard]] inline SubstepPlan makeSubstepPlan(
