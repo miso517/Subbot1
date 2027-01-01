@@ -441,11 +441,12 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         auto& s = subbot::state();
         auto* layer = PlayLayer::get();
         if (layer && static_cast<GJBaseGameLayer*>(layer) == static_cast<GJBaseGameLayer*>(this) && !s.cbfEnabled) {
-            s.activePhysicsTick = nextCommandTick;
+            s.activePhysicsTick = subbot::physics::nextCommandTick;
             s.activeFraction = 0.0;
             s.activeSubstep = 0;
-            if (nextCommandTick != std::numeric_limits<std::uint64_t>::max())
-                ++nextCommandTick;
+            if (subbot::physics::nextCommandTick !=
+                std::numeric_limits<std::uint64_t>::max())
+                ++subbot::physics::nextCommandTick;
         }
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
