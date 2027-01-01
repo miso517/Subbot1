@@ -92,8 +92,10 @@ PlayerObject* Simulator::createFakePlayer(PlayLayer* layer, int index) {
 
 bool Simulator::init(PlayLayer* layer) {
     if (!layer) return false;
-    if (m_initialized && m_layer == layer &&
-        m_fakePlayers[0] && m_fakePlayers[1]) {
+    if (m_initialized && m_layer == layer && layer->m_objectLayer &&
+        m_fakePlayers[0] && m_fakePlayers[1] &&
+        m_fakePlayers[0]->getParent() == layer->m_objectLayer &&
+        m_fakePlayers[1]->getParent() == layer->m_objectLayer) {
         return true;
     }
 
