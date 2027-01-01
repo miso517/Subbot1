@@ -34,8 +34,7 @@ private:
     void onToggleHitboxes(cocos2d::CCObject*);
     void onToggleHitboxTrail(cocos2d::CCObject*);
     void onToggleObjectHitboxes(cocos2d::CCObject*);
-    void onHoldRateDown(cocos2d::CCObject*);
-    void onHoldRateUp(cocos2d::CCObject*);
+    void onHoldMultiplier(cocos2d::CCObject*);
     void onHoldDelayDown(cocos2d::CCObject*);
     void onHoldDelayUp(cocos2d::CCObject*);
     void onStepSubstep(cocos2d::CCObject*);
@@ -57,6 +56,7 @@ private:
     cocos2d::CCLabelBMFont* m_stepperToggleLabel = nullptr;
     cocos2d::CCLabelBMFont* m_trajectoryToggleLabel = nullptr;
     cocos2d::CCLabelBMFont* m_cbfToggleLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_holdMultiplierLabels[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     cocos2d::CCLayerColor* m_activeTabUnderline = nullptr;
     float m_tabCenters[5] = {};
     float m_tabUnderlineY = 0.f;
