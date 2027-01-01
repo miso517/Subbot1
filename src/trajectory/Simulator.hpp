@@ -28,6 +28,7 @@ public:
 
     bool isFakePlayer(PlayerObject* player) const;
     bool isSimulating() const { return m_simulating; }
+    bool isInitialized() const { return m_initialized; }
     bool hasDied(PlayerObject* player) const;
     void markDead(PlayerObject* player);
     PlayerObject* otherFake(PlayerObject* player) const;
