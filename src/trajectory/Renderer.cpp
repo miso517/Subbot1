@@ -145,7 +145,7 @@ static void drawThickSegment(CCDrawNode* node, CCPoint from, CCPoint to,
 
     const float nx = -dy / length * half;
     const float ny = dx / length * half;
-    const std::array<CCPoint, 4> quad = {
+    std::array<CCPoint, 4> quad = {
         CCPoint{from.x + nx, from.y + ny},
         CCPoint{to.x + nx, to.y + ny},
         CCPoint{to.x - nx, to.y - ny},
