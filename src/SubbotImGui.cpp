@@ -6,6 +6,7 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
 #include <imgui-cocos.hpp>
 #include <imgui.h>
 
@@ -396,10 +397,9 @@ void drawStepperTab(PlayLayer* layer) {
         drawSubstepSearcher(layer);
     }
 
-    ImGui::Text("Substep: %llu / %llu",
+    ImGui::Text("Next substep: %llu / %llu",
         static_cast<unsigned long long>(s.stepperSubstepIndex),
         static_cast<unsigned long long>(subbot::substepsPerPhysicsTick()));
-    ImGui::Text("Queued advances: %zu", s.advanceQueue.size());
 }
 
 void drawVisualsTab() {
@@ -701,7 +701,7 @@ void draw() {
         ? ImGuiCocos::InputMode::Blocking
         : ImGuiCocos::InputMode::Default);
     if (g_panelOpen) drawPanel(layer, scale);
-    else if (layer) drawMiniDock(layer, scale);
+    else if (layer || LevelEditorLayer::get()) drawMiniDock(layer, scale);
     pruneHoldStates();
 }
 
