@@ -286,15 +286,15 @@ void buildStepQueue(
         // Touches received while paused are delivered at the start of the
         // next explicit manual advance, never against the frozen game state.
         if (tickIndex == 0 && allowFirstFrame && !pausedTouchInputs.empty()) {
-            // Keep every paused touch transition as its own queue boundary.
-            // A quick tap can enqueue DOWN and UP at the same timestamp; if
-            // those are dispatched together, the game sees no physics update
-            // while the button is held and a cube jump/ring press is lost.
-            for (const auto& touchInput : pausedTouchInputs) {
-                addBoundary(boundaries, 0.0,
-                    manualSubstep ? segmentIndex + 1 : 1, &touchInput);
-            }
-            pausedTouchInputs.clear();
+            // Deliver one edge per explicit advance. A tap produces DOWN and
+            // UP while the simulation is frozen; dispatching both in this
+            // same 240 Hz subdivision cancels the press before PlayerObject
+            // gets a meaningful physics update. Keep the other edge queued
+            // for the next button press (next substep/frame).
+            const auto touchInput = pausedTouchInputs.front();
+            pausedTouchInputs.erase(pausedTouchInputs.begin());
+            addBoundary(boundaries, 0.0,
+                manualSubstep ? segmentIndex + 1 : 1, &touchInput);
         }
 
         // The configured Sub-FPS count is advanced one subdivision at a time.
