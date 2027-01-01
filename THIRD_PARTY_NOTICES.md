@@ -51,3 +51,8 @@ The in-game interface uses:
 - Dear ImGui: https://github.com/ocornut/imgui — MIT License.
 - gd-imgui-cocos: https://github.com/matcool/gd-imgui-cocos — MIT License.
 - Android touch compatibility patch in `patches/imgui-cocos-phone-touch-g6.patch`: based on the Geode 6 phone-touch fix used by GucciBot (GPL-3.0), adapted for Subbot1 and applied to the pinned gd-imgui-cocos revision. The patch prevents Geode 6.1.0's non-zero synthetic mouse position from suppressing touch coordinates.
+
+
+## Android ImGui frame scaling
+
+The mobile coordinate-space adaptation in `patches/imgui-cocos-frame-scale-g6.patch` is based on the GPL-3.0-licensed Geode 6 frame-scaling patch used by GucciBot, adapted for Subbot1's Android build. It scales ImGui display coordinates, rendered output, and touch coordinates together.
