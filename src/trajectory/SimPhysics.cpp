@@ -205,7 +205,7 @@ void startDashing(PlayerObject* player, DashRingObject* ring) {
         player->doReversePlayer(true);
     }
     player->m_dashAngle = dashAngle;
-    player->m_lastGroundedPos = {0.f, 0.f};
+    player->m_lastGroundedPos = CCPoint{0.f, 0.f};
 }
 
 void stopDashing(PlayerObject* player) {
