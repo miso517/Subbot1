@@ -26,6 +26,8 @@ private:
     void onStepTick(cocos2d::CCObject*);
     void onCursorBack(cocos2d::CCObject*);
     void onCursorForward(cocos2d::CCObject*);
+    void onCursorSubBack(cocos2d::CCObject*);
+    void onCursorSubForward(cocos2d::CCObject*);
 
     geode::TextInput* m_subFpsInput = nullptr;
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
