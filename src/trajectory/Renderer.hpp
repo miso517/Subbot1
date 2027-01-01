@@ -3,6 +3,8 @@
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/binding/GJBaseGameLayer.hpp>
+#include <array>
+#include <deque>
 #include <vector>
 
 #include "Path.hpp"
@@ -28,7 +30,9 @@ public:
         std::vector<Path> const& paths,
         float minDist,
         GJBaseGameLayer* gameLayer,
-        bool drawHitboxes
+        bool drawHitboxes,
+        bool drawHitboxTrail,
+        float dt
     );
     cocos2d::CCPoint convertPlayerPoint(
         PlayerObject* player, cocos2d::CCPoint point
@@ -41,11 +45,22 @@ public:
 private:
     Renderer() = default;
 
+    struct HitboxTrailSample {
+        cocos2d::CCRect outer{};
+        cocos2d::CCRect inner{};
+        std::array<cocos2d::CCPoint, 4> oriented{};
+        bool hasOriented = false;
+    };
+
     void syncToObjectLayer();
+    void captureHitboxTrail(GJBaseGameLayer* gameLayer, float dt);
+    void drawHitboxTrail(float zoom);
 
     DrawNode* m_node = nullptr;
     cocos2d::CCNode* m_parent = nullptr;
     cocos2d::CCNode* m_objectLayer = nullptr;
+    std::array<std::deque<HitboxTrailSample>, 2> m_hitboxTrail;
+    float m_hitboxTrailAccumulator = 0.f;
     std::vector<cocos2d::CCPoint> m_merged;
 };
 
