@@ -42,3 +42,12 @@ The trajectory path data structures, point-thinning/merging helpers, draw-node r
 - Scope note: the port mirrors Silicate's implemented simulation/collision paths; Silicate's upstream has incomplete collision/trigger coverage, and Subbot1 does not claim support for every GD trigger or third-party physics modification.
 
 Silicate's UI is built on Tabby/ImGui with a Win32 window hook. That backend cannot be compiled unchanged for Android, so Subbot1 uses a native Cocos/Geode UI that follows Silicate's section-card, translucent surface, rounded-corner, border, spacing, and navigation design rather than importing the Windows UI backend.
+
+
+## Dear ImGui control surface
+
+The in-game interface uses:
+
+- Dear ImGui: https://github.com/ocornut/imgui — MIT License.
+- gd-imgui-cocos: https://github.com/matcool/gd-imgui-cocos — MIT License.
+- Android touch compatibility patch in `patches/imgui-cocos-phone-touch-g6.patch`: based on the Geode 6 phone-touch fix used by GucciBot (GPL-3.0), adapted for Subbot1 and applied to the pinned gd-imgui-cocos revision. The patch prevents Geode 6.1.0's non-zero synthetic mouse position from suppressing touch coordinates.
