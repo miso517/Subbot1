@@ -41,7 +41,7 @@ The trajectory path data structures, point-thinning/merging helpers, draw-node r
 - Adaptations: namespaced for Subbot1, converted to Geode 6.1 / Geometry Dash 2.2091 bindings, separated simulation-only state from live game state, connected to hidden PlayerObject clones, and made compatible with the Android Cocos renderer.
 - Scope note: the port mirrors Silicate's implemented simulation/collision paths; Silicate's upstream has incomplete collision/trigger coverage, and Subbot1 does not claim support for every GD trigger or third-party physics modification.
 
-Silicate's UI is built on Tabby/ImGui with a Win32 window hook. That backend cannot be compiled unchanged for Android, so Subbot1 uses a native Cocos/Geode UI that follows Silicate's section-card, translucent surface, rounded-corner, border, spacing, and navigation design rather than importing the Windows UI backend.
+Silicate's desktop UI is built on Tabby/ImGui with a Win32 window hook. That backend cannot be compiled unchanged for Android, so Subbot1 uses Dear ImGui with the cross-platform `gd-imgui-cocos` backend, pinned to a Geode 6-compatible revision and patched for Android touch input and mobile coordinate scaling.
 
 
 ## Dear ImGui control surface
