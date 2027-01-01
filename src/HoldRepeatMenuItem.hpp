@@ -83,10 +83,14 @@ private:
             ? static_cast<double>(settings.holdRepeatRate) : 30.0;
         const double multiplier = std::clamp(
             static_cast<double>(settings.holdRepeatMultiplier),
-            1.0, 12.0
+            1.0, 128.0
         );
+        // The scheduler can execute one initial pass plus 96 bounded
+        // zero-delta passes per rendered frame. Cap the requested rate to
+        // that budget so high multipliers never create an unbounded backlog.
+        const double frameBudget = 96.0 / std::max(1.0e-3, static_cast<double>(dt));
         const double frequency = std::clamp(
-            baseRate * multiplier, 1.0, 1000.0
+            std::min(baseRate * multiplier, frameBudget), 1.0, frameBudget
         );
         const double holdDelay = std::clamp(
             std::isfinite(settings.holdRepeatDelayMs)
@@ -117,9 +121,8 @@ private:
         );
         m_repeatElapsed -= static_cast<double>(elapsedRepeats) * interval;
 
-        // A 250 ms clamped scheduler stall at 360 actions/second is at
-        // most 90 advances. Preserve that elapsed repeat count rather than
-        // silently reducing the selected multiplier on slower devices.
+        // A scheduler stall is accounted for, but a single frame never
+        // queues more than the 96 extra passes the scheduler can drain.
         repeatCount = std::min<std::uint64_t>(
             96, repeatCount + elapsedRepeats
         );
