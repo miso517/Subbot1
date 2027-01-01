@@ -286,12 +286,15 @@ void buildStepQueue(
         // Touches received while paused are delivered at the start of the
         // next explicit manual advance, never against the frozen game state.
         if (tickIndex == 0 && allowFirstFrame && !pausedTouchInputs.empty()) {
-            Boundary touchBoundary{};
-            touchBoundary.fraction = 0.0;
-            touchBoundary.substep = manualSubstep ? segmentIndex + 1 : 1;
-            touchBoundary.inputs = std::move(pausedTouchInputs);
+            // Keep every paused touch transition as its own queue boundary.
+            // A quick tap can enqueue DOWN and UP at the same timestamp; if
+            // those are dispatched together, the game sees no physics update
+            // while the button is held and a cube jump/ring press is lost.
+            for (const auto& touchInput : pausedTouchInputs) {
+                addBoundary(boundaries, 0.0,
+                    manualSubstep ? segmentIndex + 1 : 1, &touchInput);
+            }
             pausedTouchInputs.clear();
-            boundaries.push_back(std::move(touchBoundary));
         }
 
         // The configured Sub-FPS count is advanced one subdivision at a time.
@@ -389,24 +392,17 @@ void buildStepQueue(
                 return a.fraction < b.fraction;
             });
 
-        // Merge coincident native, macro, and uniform boundaries so two
-        // simultaneous inputs do not create a zero-duration physics update.
-        std::vector<Boundary> merged;
-        merged.reserve(boundaries.size());
-        for (auto& boundary : boundaries) {
-            if (!merged.empty() &&
-                std::abs(merged.back().fraction - boundary.fraction) < 1.0e-7) {
-                auto& target = merged.back();
-                target.substep = std::max(target.substep, boundary.substep);
-                target.inputs.insert(target.inputs.end(),
-                    boundary.inputs.begin(), boundary.inputs.end());
-            } else {
-                merged.push_back(std::move(boundary));
-            }
-        }
+        // Do not coalesce input boundaries that share a timestamp. The
+        // CBF stepper intentionally gives each event a tiny positive interval:
+        // DOWN is applied, the player updates, then UP is applied. Coalescing
+        // both transitions makes quick taps indistinguishable from no click.
+        std::stable_sort(boundaries.begin(), boundaries.end(),
+            [](Boundary const& a, Boundary const& b) {
+                return a.fraction < b.fraction;
+            });
 
         double previousFraction = 0.0;
-        for (auto& boundary : merged) {
+        for (auto& boundary : boundaries) {
             const double interval = std::max(
                 kSmallestStep, boundary.fraction - previousFraction);
             stepQueue.push_back(Step{
