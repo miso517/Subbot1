@@ -1278,7 +1278,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
 
         // Hitboxes are independent of trajectory prediction: the overlay must
         // remain available when the trajectory toggle is off.
-        if (!s.trajectoryEnabled && !s.hitboxesEnabled) {
+        if (!s.trajectoryEnabled) {
             s.trail.clear();
             s.prediction.clear();
             s.hasPreviousTrajectorySample = false;
@@ -1335,8 +1335,8 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             paths,
             subbot::trajectory::mergeDistance(m_gameState.m_cameraZoom),
             this,
-            s.hitboxesEnabled,
-            s.hitboxTrailEnabled,
+            false,
+            false,
             dt
         );
     }
