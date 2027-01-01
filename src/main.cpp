@@ -623,7 +623,7 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         if (s.stepperEnabled && s.stepperPaused && !s.injecting) {
             if (button >= 1 && button <= 3) {
                 subbot::physics::pausedTouchInputs.push_back(
-                    subbot::physics::TimedInput{button, !isPlayer1, down, false}
+                    subbot::physics::TimedInput{button, !isPlayer1, down, true}
                 );
             }
             return;
