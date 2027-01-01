@@ -5,6 +5,7 @@
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/cocos/draw_nodes/CCDrawNode.h>
+#include <Geode/ui/NineSlice.hpp>
 #include <Geode/binding/CheckpointObject.hpp>
 
 #include "Runtime.hpp"
@@ -916,25 +917,51 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             this->m_clickOnSteps = false;
         }
 
-        // Always-visible touch controls let the player step while the main
-        // panel is closed. Buttons are screen-relative and remain reachable
-        // on narrow Android screens.
+        // Always-visible glass touch controls let the player step while the
+        // panel is closed. Each has a generous hit target and scales with the
+        // logical screen width instead of relying on tiny text-only buttons.
         const auto win = CCDirector::sharedDirector()->getWinSize();
         auto* hudMenu = CCMenu::create();
         if (hudMenu) {
             hudMenu->setPosition({0.f, 0.f});
             hudMenu->setID("subbot-hud-menu");
             const float sx = std::clamp(win.width / 900.f, 0.70f, 1.0f);
-            const float hudY = win.height - 30.f * sx;
-            const float startX = 30.f * sx;
+            const float buttonWidth = 48.f * sx;
+            const float buttonHeight = 31.f * sx;
+            const float hudY = win.height - (buttonHeight * 0.5f + 8.f * sx);
+            const float startX = buttonWidth * 0.5f + 5.f * sx;
             const float gap = 54.f * sx;
             auto addHud = [&](const char* text, float x, SEL_MenuHandler callback) {
+                auto* glass = geode::NineSlice::create(
+                    "GJ_square01.png",
+                    cocos2d::CCRect{},
+                    {8.f, 8.f, 8.f, 8.f}
+                );
+                if (!glass) return;
+                glass->setContentSize({buttonWidth, buttonHeight});
+                glass->setColor(ccc3(30, 52, 74));
+                glass->setOpacity(222);
+
+                auto* shine = CCLayerColor::create(
+                    ccc4(225, 244, 255, 25),
+                    buttonWidth - 8.f * sx,
+                    buttonHeight * 0.30f
+                );
+                if (shine) {
+                    shine->setPosition({4.f * sx, buttonHeight * 0.62f});
+                    glass->addChild(shine, 2);
+                }
+
                 auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
                 if (!label) return;
-                label->setScale(0.34f * sx);
-                auto* item = CCMenuItemSpriteExtra::create(
-                    label, this, callback
-                );
+                label->setColor(ccc3(230, 242, 255));
+                const float fit = (buttonWidth * 0.88f) /
+                    std::max(1.f, label->getContentSize().width);
+                label->setScale(std::min(0.31f * sx, fit));
+                label->setPosition({buttonWidth * 0.5f, buttonHeight * 0.5f});
+                glass->addChild(label, 4);
+
+                auto* item = CCMenuItemSpriteExtra::create(glass, this, callback);
                 if (!item) return;
                 item->setPosition({x, hudY});
                 hudMenu->addChild(item);
