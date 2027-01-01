@@ -5,6 +5,7 @@
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/cocos/draw_nodes/CCDrawNode.h>
+#include <Geode/binding/CheckpointObject.hpp>
 
 #include "Runtime.hpp"
 #include "SubbotPanel.hpp"
@@ -52,6 +53,17 @@ double pendingFraction = 0.0;
 std::uint64_t pendingSubstep = 0;
 std::uint64_t nextCommandTick = 0;
 
+struct BackstepSnapshot {
+    CheckpointObject* checkpoint = nullptr;
+    std::uint64_t nextTick = 0;
+    std::uint64_t nextSubstep = 0;
+    std::size_t playbackIndex = 0;
+    std::size_t macroSize = 0;
+    bool playing = false;
+};
+std::deque<BackstepSnapshot> backstepHistory;
+constexpr std::size_t kMaxBackstepSnapshots = 120;
+
 double lastFrameTime = 0.0;
 double currentFrameTime = 0.0;
 bool firstFrame = true;
@@ -73,6 +85,86 @@ double getCurrentTimestamp() {
     clock_gettime(CLOCK_MONOTONIC, &now);
     return static_cast<double>(now.tv_sec) +
         static_cast<double>(now.tv_nsec) / 1'000'000'000.0;
+}
+
+void clearBackstepHistory() {
+    for (auto& snapshot : backstepHistory) {
+        if (snapshot.checkpoint) snapshot.checkpoint->release();
+    }
+    backstepHistory.clear();
+}
+
+void pushBackstepSnapshot(
+    PlayLayer* layer,
+    std::uint64_t nextTick,
+    std::uint64_t nextSubstep
+) {
+    auto& s = state();
+    if (!layer || !s.stepperEnabled) return;
+
+    auto* checkpoint = layer->createCheckpoint();
+    if (!checkpoint) return;
+    checkpoint->retain();
+
+    if (!backstepHistory.empty() &&
+        backstepHistory.back().nextTick == nextTick &&
+        backstepHistory.back().nextSubstep == nextSubstep) {
+        backstepHistory.back().checkpoint->release();
+        backstepHistory.pop_back();
+    }
+
+    backstepHistory.push_back({
+        checkpoint, nextTick, nextSubstep,
+        s.playbackIndex, s.macro.size(), s.playing
+    });
+
+    while (backstepHistory.size() > kMaxBackstepSnapshots) {
+        backstepHistory.front().checkpoint->release();
+        backstepHistory.pop_front();
+    }
+}
+
+void beginBackstepHistory(PlayLayer* layer) {
+    clearBackstepHistory();
+    if (!layer) return;
+    const auto& s = state();
+    pushBackstepSnapshot(layer, s.timelineTick, s.stepperSubstepIndex);
+}
+
+void captureBackstepSnapshot(PlayLayer* layer, const Step& step) {
+    auto& s = state();
+    const auto total = static_cast<std::uint64_t>(substepsPerPhysicsTick());
+    auto nextTick = step.tick;
+    auto nextSubstep = std::min(step.substep, total);
+    if (nextSubstep >= total) {
+        if (nextTick != std::numeric_limits<std::uint64_t>::max()) ++nextTick;
+        nextSubstep = 0;
+    }
+    pushBackstepSnapshot(layer, nextTick, nextSubstep);
+}
+
+bool stepBackward(PlayLayer* layer) {
+    auto& s = state();
+    if (!layer || !s.stepperEnabled || !s.stepperPaused ||
+        backstepHistory.size() < 2) {
+        return false;
+    }
+
+    backstepHistory.back().checkpoint->release();
+    backstepHistory.pop_back();
+    const auto& target = backstepHistory.back();
+
+    layer->loadFromCheckpoint(target.checkpoint);
+    s.timelineTick = target.nextTick;
+    s.stepperSubstepIndex = target.nextSubstep;
+    s.playbackIndex = target.playbackIndex;
+    s.playing = target.playing;
+    if (s.recording && s.macro.size() > target.macroSize)
+        s.macro.resize(target.macroSize);
+    s.pendingAdvance = StepAdvance::None;
+    s.stepperPaused = true;
+    reset();
+    return true;
 }
 
 void reset() {
@@ -119,7 +211,12 @@ void addBoundary(std::vector<Boundary>& boundaries, double fraction,
     boundaries.push_back(std::move(boundary));
 }
 
-void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFrame) {
+void buildStepQueue(
+    PlayLayer* layer,
+    std::uint32_t stepCount,
+    bool allowFirstFrame,
+    bool manualSubstep = false
+) {
     auto& s = state();
     stepQueue.clear();
     pendingInputs.clear();
@@ -131,9 +228,12 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
 
     skipUpdate = false;
     const auto firstTick = s.timelineTick;
+    const auto totalSubdivisions = substepsPerPhysicsTick();
+    const auto segmentIndex = s.stepperSubstepIndex;
+    const std::uint32_t subdivisions = manualSubstep ? 1u : totalSubdivisions;
     nextCommandTick = firstTick;
     s.displayedCursor.frame = firstTick;
-    s.displayedCursor.substep = 0;
+    s.displayedCursor.substep = manualSubstep ? segmentIndex : 0;
 
     if (firstFrame && !allowFirstFrame) {
         firstFrame = false;
@@ -162,7 +262,6 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
 
     const double frameDelta = std::max(0.0, currentFrameTime - lastFrameTime);
     const double physicsStepDelta = frameDelta / static_cast<double>(stepCount);
-    const std::uint32_t subdivisions = substepsPerPhysicsTick();
 
     std::size_t inputIndex = 0;
 
@@ -203,44 +302,69 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
                 // location. Recording them in handleButton() would capture the
                 // earlier touch-queue time and then record them a second time
                 // when this queue dispatches the command.
+                const double localFraction = std::clamp(fraction, 0.0, 1.0);
+                const double timelineFraction = manualSubstep
+                    ? (static_cast<double>(segmentIndex) + localFraction) /
+                        static_cast<double>(totalSubdivisions)
+                    : localFraction;
+
                 if (s.recording && tick >= s.recordStartStep &&
                     s.macro.size() < kMaxMacroEvents) {
                     s.macro.push_back({
                         tick - s.recordStartStep,
-                        std::clamp(fraction, 0.0, 1.0),
+                        timelineFraction,
                         input.button,
                         input.player2,
                         input.down
                     });
                 }
 
-                addBoundary(boundaries, fraction,
-                    static_cast<std::uint64_t>(std::clamp(
-                        std::ceil(std::clamp(fraction, 0.0, 1.0) * subdivisions),
+                const auto boundarySubstep = manualSubstep
+                    ? segmentIndex + 1
+                    : static_cast<std::uint64_t>(std::clamp(
+                        std::ceil(localFraction * subdivisions),
                         0.0, static_cast<double>(subdivisions)
-                    )), &input);
+                    ));
+                addBoundary(boundaries, localFraction, boundarySubstep, &input);
                 ++inputIndex;
             }
         }
 
-        // Recorded bot inputs use the same queue and timing path as CBF inputs.
+        // Playback remains aligned to the full 240 Hz tick even when the
+        // stepper executes only one configured subdivision.
         if (s.playing && tick >= s.playbackStartStep) {
             const auto relativeTick = tick - s.playbackStartStep;
             while (s.playbackIndex < s.macro.size() &&
                    s.macro[s.playbackIndex].tick < relativeTick) {
                 ++s.playbackIndex;
             }
+
+            const double sliceStart = manualSubstep
+                ? static_cast<double>(segmentIndex) / totalSubdivisions : 0.0;
+            const double sliceEnd = manualSubstep
+                ? static_cast<double>(segmentIndex + 1) / totalSubdivisions : 1.0;
+
             while (s.playbackIndex < s.macro.size() &&
                    s.macro[s.playbackIndex].tick == relativeTick) {
-                const auto& event = s.macro[s.playbackIndex++];
-                TimedInput input{
-                    event.button, event.player2, event.down, true
-                };
-                addBoundary(boundaries, event.fraction,
-                    static_cast<std::uint64_t>(std::clamp(
+                const auto& event = s.macro[s.playbackIndex];
+                if (manualSubstep && event.fraction < sliceStart - 1.0e-9) {
+                    ++s.playbackIndex;
+                    continue;
+                }
+                if (event.fraction > sliceEnd + 1.0e-9) break;
+
+                ++s.playbackIndex;
+                const double localFraction = manualSubstep
+                    ? std::clamp((event.fraction - sliceStart) * totalSubdivisions, 0.0, 1.0)
+                    : event.fraction;
+                TimedInput input{event.button, event.player2, event.down, true};
+                const auto boundarySubstep = manualSubstep
+                    ? segmentIndex + 1
+                    : static_cast<std::uint64_t>(std::clamp(
                         std::ceil(event.fraction * subdivisions),
                         0.0, static_cast<double>(subdivisions)
-                    )), &input);
+                    ));
+                addBoundary(boundaries, localFraction, boundarySubstep, &input);
             }
             if (s.playbackIndex >= s.macro.size()) s.playing = false;
         }
@@ -289,7 +413,7 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
             true,
             tick,
             1.0,
-            subdivisions
+            manualSubstep ? segmentIndex + 1 : subdivisions
         });
     }
 
@@ -299,10 +423,21 @@ void buildStepQueue(PlayLayer* layer, std::uint32_t stepCount, bool allowFirstFr
     }
 
     lastFrameTime = currentFrameTime;
-    if (stepCount <= std::numeric_limits<std::uint64_t>::max() - s.timelineTick)
-        s.timelineTick += stepCount;
-    else
-        s.timelineTick = std::numeric_limits<std::uint64_t>::max();
+    if (manualSubstep) {
+        if (segmentIndex + 1 >= totalSubdivisions) {
+            s.stepperSubstepIndex = 0;
+            if (s.timelineTick != std::numeric_limits<std::uint64_t>::max())
+                ++s.timelineTick;
+        } else {
+            s.stepperSubstepIndex = segmentIndex + 1;
+        }
+    } else {
+        s.stepperSubstepIndex = 0;
+        if (stepCount <= std::numeric_limits<std::uint64_t>::max() - s.timelineTick)
+            s.timelineTick += stepCount;
+        else
+            s.timelineTick = std::numeric_limits<std::uint64_t>::max();
+    }
 }
 
 Step popStepQueue() {
@@ -403,13 +538,24 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
         }
 
         bool manualAdvance = false;
+        bool manualSubstep = false;
         double modifiedDelta = 0.0;
 
         if (s.stepperEnabled && s.stepperPaused) {
             if (s.pendingAdvance == subbot::StepAdvance::None) return 0.0;
 
             manualAdvance = true;
-            if (s.pendingAdvance == subbot::StepAdvance::PhysicsTick) {
+            if (s.pendingAdvance == subbot::StepAdvance::Substep) {
+                // Execute exactly one configured subdivision, not a complete
+                // 240 Hz tick. The next tap advances the following segment.
+                manualSubstep = true;
+                const float timewarp = std::min(1.0f, layer->m_gameState.m_timeWarp);
+                const float quantum = std::max(0.0001f, timewarp) /
+                    (240.0f * static_cast<float>(subbot::substepsPerPhysicsTick()));
+                layer->m_extraDelta = quantum;
+                currentFrameTime = lastFrameTime + quantum;
+                modifiedDelta = GJBaseGameLayer::getModifiedDelta(0.0f);
+            } else if (s.pendingAdvance == subbot::StepAdvance::PhysicsTick) {
                 // Feed exactly one vanilla 240 Hz quantum to GD. The CBF
                 // splitter below subdivides the player update within that tick.
                 const float timewarp = std::min(1.0f, layer->m_gameState.m_timeWarp);
@@ -431,9 +577,9 @@ class $modify(SubbotGameLayer, GJBaseGameLayer) {
             return modifiedDelta;
         }
 
-        const auto count = calculateStepCount(
+        const auto count = manualSubstep ? 1u : calculateStepCount(
             modifiedDelta, layer->m_gameState.m_timeWarp);
-        buildStepQueue(layer, count, manualAdvance);
+        buildStepQueue(layer, count, manualAdvance, manualSubstep);
         return modifiedDelta;
     }
 
@@ -488,11 +634,19 @@ class $modify(SubbotPlayerObject, PlayerObject) {
         }
 
         inputThisStep = !stepQueue.empty() && !stepQueue.front().endStep;
-        if (!stepQueue.empty() && !inputThisStep && !clickOnSteps)
-            stepQueue.pop_front();
+        if (!stepQueue.empty() && !inputThisStep && !clickOnSteps) {
+            // A single manually-stepped subdivision has one terminal queue
+            // item. Consume it before the vanilla player update, otherwise the
+            // queue would be silently discarded by the next scheduler tick.
+            Step step = popStepQueue();
+            PlayerObject::update(stepDelta);
+            if (!skipUpdate && layer)
+                captureBackstepSnapshot(layer, step);
+            inputThisStep = false;
+            return;
+        }
 
-        if (skipUpdate || !layer || !inputThisStep || clickOnSteps ||
-            !layer->m_player2) {
+        if (skipUpdate || !layer || !inputThisStep || clickOnSteps) {
             p1Split = false;
             p2Split = false;
             inputThisStep = false;
@@ -511,15 +665,15 @@ class $modify(SubbotPlayerObject, PlayerObject) {
         }
 
         auto* p2 = layer->m_player2;
-        const bool isDual = layer->m_gameState.m_isDualMode;
+        const bool isDual = layer->m_gameState.m_isDualMode && p2;
         const bool p1StartedOnGround = this->m_isOnGround;
-        const bool p2StartedOnGround = p2->m_isOnGround;
+        const bool p2StartedOnGround = p2 && p2->m_isOnGround;
         p1Position = this->getPosition();
-        p2Position = p2->getPosition();
+        if (p2) p2Position = p2->getPosition();
 
         const bool p1TouchingRings = this->m_touchingRings &&
             this->m_touchingRings->count() != 0;
-        const bool p2TouchingRings = p2->m_touchingRings &&
+        const bool p2TouchingRings = p2 && p2->m_touchingRings &&
             p2->m_touchingRings->count() != 0;
 
         const bool p1NotBuffering = p1StartedOnGround ||
@@ -529,12 +683,14 @@ class $modify(SubbotPlayerObject, PlayerObject) {
             (p1TouchingRings && clickThisStep) ||
             (isDual && p2TouchingRings && clickThisStep);
 
-        const bool p2NotBuffering = p2StartedOnGround ||
+        const bool p2NotBuffering = p2 && (
+            p2StartedOnGround ||
             p2->m_isDashing ||
             p2->m_isDart || p2->m_isBird || p2->m_isShip || p2->m_isSwing ||
             (p2->m_isRobot && releaseThisStep) ||
             (p2TouchingRings && clickThisStep) ||
-            (isDual && p1TouchingRings && clickThisStep);
+            (isDual && p1TouchingRings && clickThisStep)
+        );
 
         p1Split = p1NotBuffering;
         p2Split = p2NotBuffering && isDual;
@@ -565,22 +721,26 @@ class $modify(SubbotPlayerObject, PlayerObject) {
                 PlayerObject::update(stepDelta);
             }
 
-            if (p2Split) {
-                p2->update(substepDelta);
-                if (!step.endStep) {
-                    if (firstLoop && ((p2->m_yVelocity < 0) ^ p2->m_isUpsideDown))
-                        p2->m_isOnGround = p2StartedOnGround;
-                    if (!p2->m_isOnSlope || p2->m_isDart)
-                        layer->checkCollisions(p2, 0.0f, true);
-                    else
-                        layer->checkCollisions(p2, stepDelta, true);
-                    p2->updateRotation(substepDelta);
-                    resetCollisionLogDecomp(*p2);
+            if (p2) {
+                if (p2Split) {
+                    p2->update(substepDelta);
+                    if (!step.endStep) {
+                        if (firstLoop && ((p2->m_yVelocity < 0) ^ p2->m_isUpsideDown))
+                            p2->m_isOnGround = p2StartedOnGround;
+                        if (!p2->m_isOnSlope || p2->m_isDart)
+                            layer->checkCollisions(p2, 0.0f, true);
+                        else
+                            layer->checkCollisions(p2, stepDelta, true);
+                        p2->updateRotation(substepDelta);
+                        resetCollisionLogDecomp(*p2);
+                    }
+                } else if (step.endStep) {
+                    p2->update(stepDelta);
                 }
-            } else if (step.endStep) {
-                p2->update(stepDelta);
             }
 
+            if (step.endStep || p1Split || p2Split)
+                captureBackstepSnapshot(layer, step);
             firstLoop = false;
         } while (!step.endStep);
 
@@ -609,12 +769,50 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         if (auto* panel = SubbotPanel::create()) panel->show();
     }
 
+    void onHudSubstep(CCObject*) {
+        auto& s = subbot::state();
+        if (!s.stepperEnabled) {
+            s.stepperEnabled = true;
+            s.stepperPaused = true;
+            subbot::physics::beginBackstepHistory(PlayLayer::get());
+        }
+        if (s.stepperPaused) s.pendingAdvance = subbot::StepAdvance::Substep;
+    }
+
+    void onHudFrame(CCObject*) {
+        auto& s = subbot::state();
+        if (!s.stepperEnabled) {
+            s.stepperEnabled = true;
+            s.stepperPaused = true;
+            subbot::physics::beginBackstepHistory(PlayLayer::get());
+        }
+        s.stepperPaused = true;
+        s.pendingAdvance = subbot::StepAdvance::Frame;
+    }
+
+    void onHudBack(CCObject*) {
+        if (!subbot::physics::stepBackward(PlayLayer::get()))
+            FLAlertLayer::create("Subbot1", "No earlier saved substep is available.", "OK")->show();
+    }
+
+    void onHudToggle(CCObject*) {
+        auto& s = subbot::state();
+        s.stepperEnabled = !s.stepperEnabled;
+        s.stepperPaused = s.stepperEnabled;
+        s.pendingAdvance = subbot::StepAdvance::None;
+        if (s.stepperEnabled)
+            subbot::physics::beginBackstepHistory(PlayLayer::get());
+        else
+            subbot::physics::clearBackstepHistory();
+    }
+
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         subbot::physics::reset();
+        subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
         s.timelineTick = 0;
-        s.timelineTick = 0;
+        s.stepperSubstepIndex = 0;
         s.activePhysicsTick = 0;
         s.activeFraction = 0.0;
         s.trail.clear();
@@ -626,32 +824,47 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             this->m_clickOnSteps = false;
         }
 
-        // A dedicated, compact in-level button keeps the panel reachable on
-        // touch devices without relying on keyboard shortcuts.
+        // Always-visible touch controls let the player step while the main
+        // panel is closed. Buttons are screen-relative and remain reachable
+        // on narrow Android screens.
         const auto win = CCDirector::sharedDirector()->getWinSize();
         auto* hudMenu = CCMenu::create();
-        auto* hudLabel = CCLabelBMFont::create("SB", "bigFont.fnt");
-        if (hudMenu && hudLabel) {
+        if (hudMenu) {
             hudMenu->setPosition({0.f, 0.f});
             hudMenu->setID("subbot-hud-menu");
-            hudLabel->setScale(0.55f);
-            auto* hudButton = CCMenuItemSpriteExtra::create(
-                hudLabel, this, menu_selector(SubbotPlayLayer::onSubbotButton)
-            );
-            if (hudButton) {
-                hudButton->setID("open-subbot-panel");
-                hudButton->setPosition({win.width - 34.f, win.height - 82.f});
-                hudMenu->addChild(hudButton);
-                this->addChild(hudMenu, 10000);
-            }
+            const float sx = std::clamp(win.width / 900.f, 0.70f, 1.0f);
+            const float hudY = win.height - 30.f * sx;
+            const float startX = 30.f * sx;
+            const float gap = 54.f * sx;
+            auto addHud = [&](const char* text, float x, SEL_MenuHandler callback) {
+                auto* label = CCLabelBMFont::create(text, "bigFont.fnt");
+                if (!label) return;
+                label->setScale(0.34f * sx);
+                auto* item = CCMenuItemSpriteExtra::create(
+                    label, this, callback
+                );
+                if (!item) return;
+                item->setPosition({x, hudY});
+                hudMenu->addChild(item);
+            };
+            addHud("SB", startX, menu_selector(SubbotPlayLayer::onSubbotButton));
+            addHud("SUB", startX + gap, menu_selector(SubbotPlayLayer::onHudSubstep));
+            addHud("FRAME", startX + gap * 2, menu_selector(SubbotPlayLayer::onHudFrame));
+            addHud("BACK", startX + gap * 3, menu_selector(SubbotPlayLayer::onHudBack));
+            addHud("STEP ON/OFF", startX + gap * 4, menu_selector(SubbotPlayLayer::onHudToggle));
+            this->addChild(hudMenu, 10000);
         }
+        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         return true;
     }
 
     void resetLevel() {
         PlayLayer::resetLevel();
         subbot::physics::reset();
+        subbot::physics::clearBackstepHistory();
         auto& s = subbot::state();
+        s.stepperSubstepIndex = 0;
+        if (s.stepperEnabled) subbot::physics::beginBackstepHistory(this);
         s.activePhysicsTick = 0;
         s.activeFraction = 0.0;
         s.trail.clear();
@@ -665,7 +878,7 @@ class $modify(SubbotPlayLayer, PlayLayer) {
         auto& s = subbot::state();
 
         auto* node = typeinfo_cast<CCDrawNode*>(this->getChildByID("subbot-trajectory"));
-        if (!s.trajectoryEnabled || !m_player1 || dt <= 0.0f) {
+        if (!s.trajectoryEnabled || !m_player1) {
             if (node) node->clear();
             s.trail.clear();
             s.prediction.clear();
@@ -677,41 +890,46 @@ class $modify(SubbotPlayLayer, PlayLayer) {
             node = CCDrawNode::create();
             if (!node) return;
             node->setID("subbot-trajectory");
-            this->addChild(node, 1000);
+            node->setPosition({0.f, 0.f});
+            node->setVisible(true);
+            this->addChild(node, 10000);
         }
 
         const auto position = m_player1->getPosition();
         const double vy = m_player1->m_yVelocity;
+        const bool samplePhysics = dt > 0.0f;
         double vx = 0.0;
         double ay = 0.0;
 
-        if (s.hasPreviousTrajectorySample) {
-            const double sampleDt = std::max(1.0e-4, static_cast<double>(dt));
-            vx = (position.x - s.previousTrajectorySample.position.x) / sampleDt;
-            ay = (vy - s.previousTrajectorySample.verticalVelocity) / sampleDt;
-            ay = std::clamp(ay, -3000.0, 3000.0);
+        if (samplePhysics) {
+            if (s.hasPreviousTrajectorySample) {
+                const double sampleDt = std::max(1.0e-4, static_cast<double>(dt));
+                vx = (position.x - s.previousTrajectorySample.position.x) / sampleDt;
+                ay = (vy - s.previousTrajectorySample.verticalVelocity) / sampleDt;
+                ay = std::clamp(ay, -3000.0, 3000.0);
+            }
+
+            s.trail.push_back(position);
+            if (s.trail.size() > subbot::kMaxTrajectoryPoints)
+                s.trail.erase(s.trail.begin());
+
+            s.prediction.clear();
+            constexpr int kPredictionSegments = 24;
+            constexpr double kPredictionHorizon = 0.55;
+            s.prediction.reserve(kPredictionSegments + 1);
+            s.prediction.push_back(position);
+            for (int i = 1; i <= kPredictionSegments; ++i) {
+                const double t = kPredictionHorizon *
+                    static_cast<double>(i) / kPredictionSegments;
+                s.prediction.push_back({
+                    static_cast<float>(position.x + vx * t),
+                    static_cast<float>(position.y + vy * t + 0.5 * ay * t * t)
+                });
+            }
+
+            s.previousTrajectorySample = {position, vy};
+            s.hasPreviousTrajectorySample = true;
         }
-
-        s.trail.push_back(position);
-        if (s.trail.size() > subbot::kMaxTrajectoryPoints)
-            s.trail.erase(s.trail.begin());
-
-        s.prediction.clear();
-        constexpr int kPredictionSegments = 24;
-        constexpr double kPredictionHorizon = 0.55;
-        s.prediction.reserve(kPredictionSegments + 1);
-        s.prediction.push_back(position);
-        for (int i = 1; i <= kPredictionSegments; ++i) {
-            const double t = kPredictionHorizon *
-                static_cast<double>(i) / kPredictionSegments;
-            s.prediction.push_back({
-                static_cast<float>(position.x + vx * t),
-                static_cast<float>(position.y + vy * t + 0.5 * ay * t * t)
-            });
-        }
-
-        s.previousTrajectorySample = {position, vy};
-        s.hasPreviousTrajectorySample = true;
 
         node->clear();
         for (std::size_t i = 1; i < s.trail.size(); ++i) {
