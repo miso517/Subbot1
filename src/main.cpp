@@ -64,6 +64,8 @@ struct BackstepSnapshot {
 std::deque<BackstepSnapshot> backstepHistory;
 constexpr std::size_t kMaxBackstepSnapshots = 120;
 
+void reset();
+
 double lastFrameTime = 0.0;
 double currentFrameTime = 0.0;
 bool firstFrame = true;
