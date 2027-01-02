@@ -1,6 +1,7 @@
 #include "State.hpp"
 #include <fstream>
 #include <cmath>
+#include <algorithm>
 
 using namespace geode::prelude;
 
@@ -148,7 +149,7 @@ void saveCfg() {
 }
 
 std::filesystem::path macroDir() {
-    auto p = Mod::get()->getSaveDir() / "macros";
+    auto p = std::filesystem::path(Mod::get()->getSaveDir().string()) / "macros";
     std::error_code ec; std::filesystem::create_directories(p, ec);
     return p;
 }
