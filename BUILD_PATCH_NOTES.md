@@ -12,3 +12,6 @@ Applied only to the copied build source; the original uploaded ZIP remains uncha
 - This source package contains no tests directory, so this workflow runs the actual Android build rather than the unrelated Subbot1 unit-test target.
 
 - Updated PlayLayer initialization hooks in Engine.cpp and Layout.cpp from the obsolete three-argument call to the two-argument signature exposed by Geode v6.1.0 / Geometry Dash 2.2091. The workflow applies this checked, single-match patch immediately after reconstructing the source package.
+
+- Migrated Updater.cpp to the Geode 6.1.0 APIs: WebRequest timeout now uses asp::Duration::fromSecs, Mod::getPackagePath is converted from asp::fs::Path to std::filesystem::path for file operations, and the removed pathToString helper is replaced with std::filesystem path string conversion.
+- Replaced references to removed Cfg::autoUpdate / Cfg::updateNotify fields with native Geode mod settings. Automatic update checks default to off; update notifications default to on.
