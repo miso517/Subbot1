@@ -1,5 +1,6 @@
 #include "State.hpp"
 #include <cstring>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 
