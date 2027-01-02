@@ -17,6 +17,22 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
 )
 
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
+
+# Compile and link the portable xyzBot 1.17 core modules used by the CBF
+# macro bridge. The original Engine/Loop hooks are retained under vendor/
+# as source reference, but intentionally not linked: Subbot1 already owns
+# the GD timing hooks and layering a second getModifiedDelta/processCommands
+# engine would create two competing physics loops.
+target_sources(${PROJECT_NAME} PRIVATE
+    vendor/xyzbot-1.17.0/src/core/State.cpp
+    vendor/xyzbot-1.17.0/src/core/Format.cpp
+    vendor/xyzbot-1.17.0/src/core/Import.cpp
+    vendor/xyzbot-1.17.0/src/core/Backstep.cpp
+)
+target_include_directories(${PROJECT_NAME} PRIVATE
+    vendor/xyzbot-1.17.0/src
+    vendor/xyzbot-1.17.0/src/core
+)
 target_include_directories(${PROJECT_NAME} PRIVATE include)
 
 if (NOT DEFINED ENV{GEODE_SDK})

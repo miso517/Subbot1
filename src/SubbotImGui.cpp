@@ -2,6 +2,7 @@
 
 #include "Runtime.hpp"
 #include "SlcReplay.hpp"
+#include "xyzbot/Bridge.hpp"
 #include "trajectory/Simulator.hpp"
 
 #include <Geode/Geode.hpp>
@@ -41,6 +42,9 @@ std::uint64_t g_seekTargetTick = 0;
 std::uint64_t g_seekTargetSubstep = 0;
 std::string g_notice;
 float g_noticeTimer = 0.0f;
+std::vector<std::string> g_xyzMacroNames;
+int g_xyzMacroIndex = -1;
+char g_xyzExportName[96] = "Subbot1 CBF";
 
 struct HoldState {
     bool active = false;
@@ -212,6 +216,55 @@ void drawMacroTab(PlayLayer* layer) {
     ImGui::Text("Cursor: %llu : %llu",
         static_cast<unsigned long long>(s.displayedCursor.frame),
         static_cast<unsigned long long>(s.displayedCursor.substep));
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("XYZBOT CORE  /  CBF MACROS");
+    ImGui::TextDisabled("XYZ4 stores the click's fractional position inside each physics tick.");
+    if (ImGui::Button("REFRESH .XYZ LIST")) {
+        g_xyzMacroNames = subbot::xyzbot::listMacros();
+        if (g_xyzMacroIndex >= static_cast<int>(g_xyzMacroNames.size()))
+            g_xyzMacroIndex = -1;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("OPEN .XYZ FOLDER"))
+        geode::utils::file::openFolder(geode::Mod::get()->getSaveDir() / "macros");
+
+    const char* selectedName =
+        g_xyzMacroIndex >= 0 && g_xyzMacroIndex < static_cast<int>(g_xyzMacroNames.size())
+            ? g_xyzMacroNames[static_cast<std::size_t>(g_xyzMacroIndex)].c_str()
+            : "(select a saved xyzBot macro)";
+    if (ImGui::BeginCombo("Saved xyzBot macro", selectedName)) {
+        for (int i = 0; i < static_cast<int>(g_xyzMacroNames.size()); ++i) {
+            const bool selected = i == g_xyzMacroIndex;
+            if (ImGui::Selectable(g_xyzMacroNames[static_cast<std::size_t>(i)].c_str(), selected))
+                g_xyzMacroIndex = i;
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::Button("IMPORT SELECTED .XYZ", ImVec2(-1.0f, 34.0f))) {
+        if (g_xyzMacroIndex < 0 || g_xyzMacroIndex >= static_cast<int>(g_xyzMacroNames.size())) {
+            notify("Select a saved .xyz macro first.");
+        } else {
+            std::string error;
+            if (subbot::xyzbot::importNamed(
+                    g_xyzMacroNames[static_cast<std::size_t>(g_xyzMacroIndex)], &error)) {
+                notify("Imported xyzBot macro with CBF timing preserved.");
+            } else {
+                notify("xyzBot import failed: " + error);
+            }
+        }
+    }
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputText("XYZ export name", g_xyzExportName, sizeof(g_xyzExportName));
+    if (ImGui::Button("EXPORT CURRENT MACRO AS .XYZ4", ImVec2(-1.0f, 34.0f))) {
+        std::string savedName, error;
+        if (subbot::xyzbot::exportNamed(g_xyzExportName, &savedName, &error))
+            notify("Saved " + savedName + ".xyz with CBF fractions.");
+        else
+            notify("xyzBot export failed: " + error);
+    }
+
     if (ImGui::Button("OPEN SAVE FOLDER", ImVec2(-1.0f, 36.0f)))
         geode::utils::file::openFolder(geode::Mod::get()->getSaveDir());
 }
