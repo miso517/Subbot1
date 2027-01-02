@@ -115,6 +115,9 @@ struct Prof {
 struct Rt {
     Mode mode = Mode::Off;
     uint32_t tick = 0;
+    // Normalized position of the currently dispatched input inside its tick.
+    // Set by Subbot's CBF timestamp queue before forwarding a button edge.
+    double inputFraction = 0.0;
     size_t nextIn = 0, nextFix = 0;
     Macro rec, play;
     std::array<bool, 6> held{};
@@ -213,6 +216,7 @@ bool importMacro(Macro& m, std::filesystem::path const& file);
 bool canImport(std::filesystem::path const& file);
 std::string const& importError();
 
+void setInputFraction(double fraction);
 bool startRecord();
 bool startPlay(std::string const& name);
 void stopAll(bool save);
