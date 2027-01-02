@@ -9,6 +9,7 @@
 #include <Geode/binding/CheckpointObject.hpp>
 
 #include "Runtime.hpp"
+#include "../vendor/xyzbot-1.17.0/src/core/State.hpp"
 #include "SubbotImGui.hpp"
 #include "trajectory/Renderer.hpp"
 #include "trajectory/Simulator.hpp"
@@ -587,9 +588,11 @@ Step popStepQueue() {
             if (!player) continue;
             const bool wasInjecting = s.injecting;
             s.injecting = true;
+            xyz::setInputFraction(pendingFraction);
             const auto button = static_cast<PlayerButton>(input.button);
             if (input.down) player->pushButton(button);
             else player->releaseButton(button);
+            xyz::setInputFraction(0.0);
             s.injecting = wasInjecting;
         }
     }
