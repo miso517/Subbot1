@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Geode 6.1.0 (Android64)
+    name: Build Geode v6.1.0 (Android64)
     runs-on: ubuntu-latest
     steps:
       - name: Check out build branch
@@ -31,20 +31,59 @@ jobs:
           test "$(jq -r '.geode' build-source/mod.json)" = "6.1.0"
           echo "Restored corrected xyzBot x Silicate source package."
 
-      - name: Build Android64 with stable Geode SDK
-        id: build
-        uses: geode-sdk/build-geode-mod@main
+      - name: Set up Geode CLI
+        uses: geode-sdk/cli/.github/actions/setup@main
         with:
-          path: ./build-source
-          # The action's given route passes the manifest version string to
-          # the Geode CLI SDK updater, while that CLI switches stable/nightly.
-          # latest selects the stable release, avoiding an alpha SDK from main.
-          sdk: latest
-          target: Android64
+          version: latest
+
+      - name: Install the exact Geode v6.1.0 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v6.1.0 --recurse-submodules https://github.com/geode-sdk/geode.git "$GITHUB_WORKSPACE/geode-sdk-v6.1.0"
+          export GEODE_SDK="$GITHUB_WORKSPACE/geode-sdk-v6.1.0"
+          echo "GEODE_SDK=$GEODE_SDK" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/cli-profile/geode/mods"
+          geode profile add --name GithubActions "$GITHUB_WORKSPACE/cli-profile/GeometryDash.exe" win
+          geode sdk install-binaries --platform android64
+
+      - name: Configure and compile Android64
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build
+          export CPM_SOURCE_CACHE="$GITHUB_WORKSPACE/cpm-cache"
+          mkdir -p "$CPM_SOURCE_CACHE"
+          NDK_PATH="/usr/local/lib/android/sdk/ndk/29.0.14206865"
+          test -f "$NDK_PATH/build/cmake/android.toolchain.cmake"
+          cmake -S build-source -B build-source/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_PATH/build/cmake/android.toolchain.cmake" \
+            -DANDROID_STL=c++_shared \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-23 \
+            -DGEODE_TARGET_PLATFORM=Android64 \
+            -DGEODE_DONT_INSTALL_MODS=ON \
+            -DGEODE_CODEGEN_CMAKE_ARGS="-DCMAKE_C_COMPILER=clang;-DCMAKE_CXX_COMPILER=clang++;-G Ninja" \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
+          cmake --build build-source/build --config Release --parallel
+
+      - name: Stage installable .geode
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          find build-source/build -type f -name '*.geode' -exec cp {} output/ \;
+          test -n "$(find output -maxdepth 1 -type f -name '*.geode' -print -quit)"
+          ls -lh output/*.geode
 
       - name: Upload installable .geode
         uses: actions/upload-artifact@v4
         with:
           name: xyzbot-silicate-Android64
-          path: ${{ steps.build.outputs.build-output }}/*.geode
+          path: output/*.geode
           if-no-files-found: error
