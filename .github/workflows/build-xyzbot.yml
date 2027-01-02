@@ -31,6 +31,9 @@ jobs:
           test "$(jq -r '.geode' build-source/mod.json)" = "6.1.0"
           echo "Restored corrected xyzBot x Silicate source package."
 
+      - name: Apply Geometry Dash 2.2091 hook compatibility
+        run: python3 scripts/apply_geode61_compat.py build-source
+
       - name: Set up Geode CLI
         uses: geode-sdk/cli/.github/actions/setup@main
         with:
