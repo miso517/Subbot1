@@ -1,0 +1,12 @@
+# Build compatibility fixes
+
+Applied only to the copied build source; the original uploaded ZIP remains unchanged.
+
+- Set the project language standard to C++23 for the Geode 6.1.0 toolchain.
+- Updated the Backstep checkpoint snapshot container declarations to use the exact field types from the Geometry Dash 2.2091 bindings instead of removed legacy `gd::` aliases.
+- Updated the Geode 2.2091 hook parameter types in Prof.cpp and Vis.cpp to the matching `std::vector` signatures.
+- Converted Geode's save-directory string into `std::filesystem::path` explicitly in State.cpp and Render.cpp.
+- Changed the manifest's Geode version from 6.2.0 to 6.1.0 while retaining the Geometry Dash 2.2091 target and original mod ID.
+- Removed the one-byte invalid `resources/xyz-button.png` entry and its resource wildcard registration; retained the Arial font resource used by the UI.
+- Updated stale README/about version references to Geometry Dash 2.2091 and Geode 6.1.0.
+- This source package contains no tests directory, so this workflow runs the actual Android build rather than the unrelated Subbot1 unit-test target.

@@ -1,0 +1,47 @@
+name: Build xyzBot x Silicate (Android64)
+
+on:
+  push:
+    branches: [fix/xyzbot-silicate-geode61]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Geode 6.1.0 (Android64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out build branch
+        uses: actions/checkout@v4
+
+      - name: Reconstruct corrected source package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build-source
+          cat source/parts/part-*.b64 | base64 --decode > "$RUNNER_TEMP/xyzbot-silicate.zip"
+          unzip -q "$RUNNER_TEMP/xyzbot-silicate.zip" -d build-source
+          test -s build-source/mod.json
+          test -s build-source/CMakeLists.txt
+          test -d build-source/src
+          test "$(jq -r '.geode' build-source/mod.json)" = "6.1.0"
+          echo "Restored corrected xyzBot x Silicate source package."
+
+      - name: Build Android64 with Geode SDK
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          path: ./build-source
+          sdk: given
+          target: Android64
+
+      - name: Upload installable .geode
+        uses: actions/upload-artifact@v4
+        with:
+          name: xyzbot-silicate-Android64
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error
