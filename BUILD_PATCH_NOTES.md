@@ -10,3 +10,5 @@ Applied only to the copied build source; the original uploaded ZIP remains uncha
 - Removed the one-byte invalid `resources/xyz-button.png` entry and its resource wildcard registration; retained the Arial font resource used by the UI.
 - Updated stale README/about version references to Geometry Dash 2.2091 and Geode 6.1.0.
 - This source package contains no tests directory, so this workflow runs the actual Android build rather than the unrelated Subbot1 unit-test target.
+
+- Updated PlayLayer initialization hooks in Engine.cpp and Layout.cpp from the obsolete three-argument call to the two-argument signature exposed by Geode v6.1.0 / Geometry Dash 2.2091. The workflow applies this checked, single-match patch immediately after reconstructing the source package.
