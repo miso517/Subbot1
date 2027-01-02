@@ -9,7 +9,7 @@
 namespace xyz {
 enum class Mode : uint8_t { Off, Record, Play };
 
-struct Input { uint32_t tick; uint8_t button; bool down; bool p2; };
+struct Input { uint32_t tick; uint8_t button; bool down; bool p2; double fraction = 0.0; };
 struct Fix { uint32_t tick; bool p2; float x, y, rot, yv; };
 struct Macro {
     std::vector<Input> inputs;
