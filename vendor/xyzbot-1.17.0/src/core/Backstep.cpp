@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <deque>
 #include <vector>
+#include <utility>
 
 using namespace geode::prelude;
 
@@ -19,8 +20,11 @@ struct Save {
     size_t nextIn = 0, nextFix = 0;
     std::array<bool, 6> held, uheld;
     uint64_t seed = 0;
-    gd::unordered_map<int, int> items;
-    gd::vector<GameObject*> calc;
+    // Geode 6.1 no longer exposes the older `gd::` container aliases.
+    // Derive the precise field types from the 2.2091 bindings instead of
+    // approximating them with STL containers.
+    decltype(std::declval<GJEffectManager*>()->m_persistentItemCountMap) items;
+    decltype(std::declval<PlayLayer*>()->m_calcNonEffectObjects) calc;
     int calcSize = 0;
     std::vector<Used> used;
 };
