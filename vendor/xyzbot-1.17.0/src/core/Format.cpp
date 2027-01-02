@@ -1,5 +1,6 @@
 #include "State.hpp"
 #include <cstring>
+#include <cmath>
 #include <fstream>
 
 using namespace geode::prelude;
@@ -82,6 +83,17 @@ Buf encode(Macro const& m) {
     uint32_t last = 0;
     for (auto& i : m.inputs) { putV(b, i.tick - last); last = i.tick; }
     for (auto& i : m.inputs) b.push_back((uint8_t)(((i.button - 1) & 3) | (i.down << 2) | (i.p2 << 3)));
+    // XYZ4 stores one IEEE-754 double for each input's position inside its
+    // physics tick. This preserves Click-Between-Frames timing without
+    // changing the compact XYZ3 tick/button encoding.
+    for (auto const& i : m.inputs) {
+        double fraction = std::isfinite(i.fraction)
+            ? std::clamp(i.fraction, 0.0, std::nextafter(1.0, 0.0)) : 0.0;
+        uint64_t bits = 0;
+        std::memcpy(&bits, &fraction, sizeof(bits));
+        for (int n = 0; n < 8; ++n)
+            b.push_back((uint8_t)(bits >> (n * 8)));
+    }
     last = 0;
     for (auto& f : m.fixes) { putV(b, ((uint64_t)(f.tick - last) << 1) | f.p2); last = f.tick; }
     for (int c = 0; c < 4; ++c) {
@@ -96,7 +108,7 @@ Buf encode(Macro const& m) {
     return b;
 }
 
-bool decode(Buf const& raw, Macro& m, bool v3) {
+bool decode(Buf const& raw, Macro& m, bool v3, bool v4) {
     Rd r{raw.data(), raw.data() + raw.size()};
     m = Macro{};
     m.tps = (uint32_t)r.v(); m.ticks = (uint32_t)r.v(); m.seed = r.v(); m.levelId = unzz(r.v());
@@ -107,6 +119,16 @@ bool decode(Buf const& raw, Macro& m, bool v3) {
     uint32_t last = 0;
     for (auto& i : m.inputs) { last += (uint32_t)r.v(); i.tick = last; }
     for (auto& i : m.inputs) { uint8_t c = r.b(); i.button = (c & 3) + 1; i.down = c & 4; i.p2 = c & 8; }
+    if (v4) {
+        for (auto& i : m.inputs) {
+            uint64_t bits = 0;
+            for (int n = 0; n < 8; ++n)
+                bits |= (uint64_t)r.b() << (n * 8);
+            std::memcpy(&i.fraction, &bits, sizeof(bits));
+            if (!std::isfinite(i.fraction) || i.fraction < 0.0 || i.fraction >= 1.0)
+                r.ok = false;
+        }
+    }
     last = 0;
     for (auto& f : m.fixes) { uint64_t v = r.v(); last += (uint32_t)(v >> 1); f.tick = last; f.p2 = v & 1; }
     for (int c = 0; c < 4; ++c) {
@@ -140,7 +162,7 @@ bool loadLegacy(std::ifstream& f, Macro& m) {
 bool saveMacro(Macro const& m, std::string const& name) {
     Buf raw = encode(m);
     Buf packed = lz(raw);
-    Buf out = {'X', 'Y', 'Z', '3'};
+    Buf out = {'X', 'Y', 'Z', '4'};
     putV(out, raw.size());
     out.insert(out.end(), packed.begin(), packed.end());
     std::ofstream f(macroDir() / (name + ".xyz"), std::ios::binary);
@@ -154,7 +176,8 @@ bool loadMacro(Macro& m, std::string const& name) {
     char magic[4];
     if (!f || !f.read(magic, 4)) return false;
     if (std::memcmp(magic, "XYZM", 4) == 0) return loadLegacy(f, m);
-    bool v3 = std::memcmp(magic, "XYZ3", 4) == 0;
+    bool v4 = std::memcmp(magic, "XYZ4", 4) == 0;
+    bool v3 = v4 || std::memcmp(magic, "XYZ3", 4) == 0;
     if (!v3 && std::memcmp(magic, "XYZ2", 4) != 0) return false;
     Buf rest((std::istreambuf_iterator<char>(f)), {});
     Rd r{rest.data(), rest.data() + rest.size()};
@@ -162,6 +185,6 @@ bool loadMacro(Macro& m, std::string const& name) {
     if (!r.ok || rawSize > (1ull << 30)) return false;
     Buf raw;
     if (!unlz(r.p, r.e, (size_t)rawSize, raw)) return false;
-    return decode(raw, m, v3);
+    return decode(raw, m, v3, v4);
 }
 }
