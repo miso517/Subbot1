@@ -1,5 +1,6 @@
 #include "State.hpp"
 #include <fstream>
+#include <cmath>
 
 using namespace geode::prelude;
 
@@ -7,6 +8,11 @@ namespace xyz {
 Cfg& cfg() { static Cfg c; return c; }
 Rt& rt() { static Rt r; return r; }
 float curTps() { return cfg().tps ? std::max(1.f, cfg().tpsVal) : 240.f; }
+
+void setInputFraction(double fraction) {
+    if (!std::isfinite(fraction)) fraction = 0.0;
+    rt().inputFraction = std::clamp(fraction, 0.0, std::nextafter(1.0, 0.0));
+}
 
 void profFrame(double loopUs, double gapUs) {
     auto& p = rt().prof;
