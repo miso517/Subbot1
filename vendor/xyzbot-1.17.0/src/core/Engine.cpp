@@ -337,7 +337,7 @@ class $modify(XyzGL, GJBaseGameLayer) {
         if (r.mode == Mode::Record && !r.resetting && button >= 1 && button <= 3 && covers(c.recPlayers, p2)) {
             if (c.accuracy == 1 && r.tick > 0 && (r.rec.fixes.empty() || r.rec.fixes.back().tick < r.tick - 1)) pushFixes(this, r.tick - 1);
             r.held[hi(button, p2)] = down;
-            r.rec.inputs.push_back({r.tick, (uint8_t)button, down, p2});
+            r.rec.inputs.push_back({r.tick, (uint8_t)button, down, p2, r.inputFraction});
         }
         bool helper = ext && button == 1 && down && r.mode != Mode::Play;
         if (helper && wantsPreRelease(p1 ? m_player1 : m_player2)) press(this, false, p2);
