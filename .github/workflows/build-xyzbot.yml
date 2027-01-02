@@ -31,12 +31,15 @@ jobs:
           test "$(jq -r '.geode' build-source/mod.json)" = "6.1.0"
           echo "Restored corrected xyzBot x Silicate source package."
 
-      - name: Build Android64 with Geode SDK
+      - name: Build Android64 with stable Geode SDK
         id: build
         uses: geode-sdk/build-geode-mod@main
         with:
           path: ./build-source
-          sdk: given
+          # The action's given route passes the manifest version string to
+          # the Geode CLI SDK updater, while that CLI switches stable/nightly.
+          # latest selects the stable release, avoiding an alpha SDK from main.
+          sdk: latest
           target: Android64
 
       - name: Upload installable .geode
